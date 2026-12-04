@@ -157,7 +157,7 @@ Runtimes: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT),
 [fermion-research](https://pypi.org/project/fermion-research/) (Apache-2.0) with
 [PyTorch](https://pytorch.org) (BSD-3-Clause),
 [pyannote.audio](https://github.com/pyannote/pyannote-audio) (MIT),
-[ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT). The optional
+[ONNX Runtime](https://onnxruntime.ai) (MIT). The optional
 GPU Whisper pack also contains NVIDIA cuBLAS, cuDNN and NVRTC under NVIDIA's own
 license terms, included in the pack; those files are not MIT. The optional
 Azure Speech pack uses Microsoft's Speech SDK license.
