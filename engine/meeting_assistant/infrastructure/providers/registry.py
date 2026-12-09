@@ -83,6 +83,11 @@ DESCRIPTORS: list[_Descriptor] = [
         "documentation_url": "https://huggingface.co/FermionResearch/Phonon-2.5",
     },
     {
+        "id": "cohere-transcribe",
+        "roles": ["asr"],
+        "documentation_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+    },
+    {
         "id": "deepgram",
         "roles": ["asr"],
         "documentation_url": "https://developers.deepgram.com/reference/speech-to-text/listen-streaming",
@@ -122,6 +127,7 @@ def descriptors() -> list[dict[str, Any]]:
                 "faster-whisper",
                 "sherpa-parakeet",
                 "fermion-phonon",
+                "cohere-transcribe",
                 "community-1",
                 "e5-onnx",
             }
@@ -145,6 +151,7 @@ def resolve_capabilities(connection: Connection, profile: ModelProfile) -> Capab
         "faster-whisper",
         "sherpa-parakeet",
         "fermion-phonon",
+        "cohere-transcribe",
         "community-1",
         "e5-onnx",
     }
@@ -207,6 +214,11 @@ def resolve_capabilities(connection: Connection, profile: ModelProfile) -> Capab
     elif adapter == "fermion-phonon":
         values.update(
             languages={"detect": True, "code_switch": True},
+            timestamps={"word": True, "segment": True},
+        )
+    elif adapter == "cohere-transcribe":
+        values.update(
+            languages={"select": True, "detect": True, "code_switch": True},
             timestamps={"word": True, "segment": True},
         )
     elif adapter == "deepgram":

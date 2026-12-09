@@ -94,13 +94,15 @@ const credits = [
   ['Whisper large-v3', 'OpenAI; CTranslate2 conversion by SYSTRAN', 'MIT', 'https://huggingface.co/Systran/faster-whisper-large-v3'],
   ['Parakeet TDT 0.6B v3', 'NVIDIA; converted to ONNX and int8-quantized by sherpa-onnx (modified)', 'CC BY 4.0 (creativecommons.org/licenses/by/4.0)', 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3'],
   ['Phonon-2.5', 'Fermion Research; re-trained for 25 languages and compressed from NVIDIA Parakeet TDT 0.6B v3 (modified)', 'CC BY 4.0 (creativecommons.org/licenses/by/4.0)', 'https://huggingface.co/FermionResearch/Phonon-2.5'],
+  ['Cohere Transcribe 2 Nano', 'Cohere Labs; 450M, 14 languages', 'Apache-2.0 (apache.org/licenses/LICENSE-2.0)', 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano'],
+  ['Cohere Transcribe 2', 'Cohere Labs; 14 languages', 'Apache-2.0 (apache.org/licenses/LICENSE-2.0)', 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0'],
   ['speaker-diarization-community-1', 'pyannote', 'CC BY 4.0 (creativecommons.org/licenses/by/4.0)', 'https://huggingface.co/pyannote/speaker-diarization-community-1'],
   ['multilingual-e5-small', 'Microsoft (intfloat)', 'MIT', 'https://huggingface.co/intfloat/multilingual-e5-small'],
 ];
 
 function About() {
   const version = text(item(useResource('workspace.status').data).build_id);
-  return <Panel title="About">{version && <p>Version {version}</p>}<h3>Model credits</h3><ul>{credits.map(([name, author, license, source]) => <li key={name}><strong>{name}</strong>: {author}. License: {license}. Source: <code>{source}</code></li>)}</ul><p>Runtimes: faster-whisper (MIT), sherpa-onnx (Apache-2.0), fermion-research (Apache-2.0) with PyTorch (BSD-3-Clause), pyannote.audio (MIT), ONNX Runtime (MIT). The optional GPU Whisper pack includes NVIDIA cuBLAS, cuDNN and NVRTC under NVIDIA's license terms (not MIT), shipped inside the pack. The optional Azure Speech pack uses Microsoft's Speech SDK license.</p></Panel>;
+  return <Panel title="About">{version && <p>Version {version}</p>}<h3>Model credits</h3><ul>{credits.map(([name, author, license, source]) => <li key={name}><strong>{name}</strong>: {author}. License: {license}. Source: <code>{source}</code></li>)}</ul><p>Runtimes: faster-whisper (MIT), sherpa-onnx (Apache-2.0), fermion-research (Apache-2.0) with PyTorch (BSD-3-Clause), transformers (Apache-2.0) with PyTorch and torchaudio (BSD-3-Clause), pyannote.audio (MIT), ONNX Runtime (MIT). The optional GPU Whisper pack includes NVIDIA cuBLAS, cuDNN and NVRTC under NVIDIA's license terms (not MIT), shipped inside the pack. The optional Azure Speech pack uses Microsoft's Speech SDK license.</p></Panel>;
 }
 
 /** Settings stored in bytes or milliseconds but shown as GB, MB or seconds; the engine still gets its own units. */

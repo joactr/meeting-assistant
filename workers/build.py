@@ -32,6 +32,7 @@ FAMILIES = {
     ],
     "sherpa": ["sherpa_onnx"],
     "phonon": ["fermion", "torch"],
+    "cohere": ["transformers", "torch", "torchaudio", "kernels"],
     "pyannote": [
         "pyannote.audio",
         "pyannote.core",

@@ -20,7 +20,7 @@ Fireflies or Granola.
 ## Highlights
 
 - **Runs on your machine.** Speech recognition runs locally on the CPU, or on an NVIDIA GPU with the optional CUDA pack (Whisper large-v3-turbo: an 8 s clip in 0.25 s on an RTX 4090, 7.8 s on CPU).
-- **Pick your model.** Whisper small, large-v3 and large-v3-turbo; Parakeet; Phonon-2.5 (25 languages, 156 MB). Models download on demand, pinned to an exact revision, after you accept their license.
+- **Pick your model.** Whisper small, large-v3 and large-v3-turbo; Parakeet; Phonon-2.5 (25 languages, 156 MB); Cohere Transcribe 2 Nano (450M, 14 languages, 912 MB) and Cohere Transcribe 2 (14 languages, 4.3 GB). Models download on demand, pinned to an exact revision, after you accept their license.
 - **Knows who spoke.** Microphone and system audio are captured separately (WASAPI loopback); optional pyannote diarization separates remote speakers. Speakers and text are editable, with revision history and undo.
 - **Actions with receipts.** Actions, decisions, risks and important moments each cite the transcript line they came from, and follow-ups are tracked across meetings. AI summaries and extraction use the LLM you choose: local Ollama, OpenRouter, or your own OpenAI, Anthropic, Gemini or Azure key. Cloud use is opt-in per destination.
 - **Minutes in one click.** **Make minutes** writes Summary, Decisions, Actions and Follow-ups from the transcript and your notes and saves them straight away; edit them afterwards if needed.
@@ -48,7 +48,7 @@ Screenshots use a synthetic demo workspace; no real meeting data.
 flowchart LR
   UI["React UI<br/>apps/desktop"] -->|Tauri IPC| Host["Native host (Rust)<br/>capture · DSP · Opus · supervisor"]
   Host -->|authenticated local HTTP| Engine["Engine (Python)<br/>domain · SQLite · jobs"]
-  Engine --> Workers["Isolated workers<br/>Whisper CPU/CUDA · Phonon · sherpa · pyannote · embeddings"]
+  Engine --> Workers["Isolated workers<br/>Whisper CPU/CUDA · Phonon · Cohere · sherpa · pyannote · embeddings"]
   Engine --> Providers["Optional cloud providers<br/>consent-gated"]
 ```
 
@@ -149,6 +149,8 @@ pinned to an exact revision, after you accept its license.
 | [Whisper large-v3](https://huggingface.co/Systran/faster-whisper-large-v3) | OpenAI; CTranslate2 conversion by SYSTRAN | [MIT](https://github.com/openai/whisper/blob/main/LICENSE) | Format conversion only |
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | NVIDIA | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Converted to ONNX and int8-quantized by the [sherpa-onnx](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) project |
 | [Phonon-2.5](https://huggingface.co/FermionResearch/Phonon-2.5) | Fermion Research, derived from NVIDIA Parakeet TDT 0.6B v3 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Re-trained for 25 languages and compressed by Fermion Research ([NOTICE](https://huggingface.co/FermionResearch/Phonon-2.5/blob/main/NOTICE)) |
+| [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Cohere Labs | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | None. 450M parameters, 14 languages |
+| [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Cohere Labs | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | None. 14 languages |
 | [speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) | pyannote | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | None. Downloaded from pyannote's ungated mirror [pyannote-community/speaker-diarization-community-1](https://huggingface.co/pyannote-community/speaker-diarization-community-1) |
 | [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) | Microsoft (intfloat) | [MIT](https://github.com/microsoft/unilm/blob/master/LICENSE) | None |
 
@@ -157,7 +159,7 @@ Runtimes: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT),
 [fermion-research](https://pypi.org/project/fermion-research/) (Apache-2.0) with
 [PyTorch](https://pytorch.org) (BSD-3-Clause),
 [pyannote.audio](https://github.com/pyannote/pyannote-audio) (MIT),
-[ONNX Runtime](https://onnxruntime.ai) (MIT). The optional
+[ONNX Runtime](https://onnxruntime.ai) (MIT), [transformers](https://github.com/huggingface/transformers) (Apache-2.0) with [PyTorch](https://pytorch.org) (BSD-3-Clause) and torchaudio (BSD-3-Clause). The optional
 GPU Whisper pack also contains NVIDIA cuBLAS, cuDNN and NVRTC under NVIDIA's own
 license terms, included in the pack; those files are not MIT. The optional
 Azure Speech pack uses Microsoft's Speech SDK license.

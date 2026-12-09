@@ -793,6 +793,7 @@ class InferenceService:
             "faster-whisper",
             "sherpa-parakeet",
             "fermion-phonon",
+            "cohere-transcribe",
             "community-1",
             "e5-onnx",
             "azure-speech",
@@ -893,7 +894,7 @@ class InferenceService:
                 "invalid_input",
                 "ASR requires mono little-endian float32 PCM and a valid sample rate",
             )
-        if adapter in {"faster-whisper", "sherpa-parakeet", "fermion-phonon"}:
+        if adapter in {"faster-whisper", "sherpa-parakeet", "fermion-phonon", "cohere-transcribe"}:
             worker = await self._worker(parsed)
             async with worker.pcm(pcm_float32, sample_rate) as grant:
                 output = await worker.request(
@@ -1029,6 +1030,7 @@ class InferenceService:
             "faster-whisper",
             "sherpa-parakeet",
             "fermion-phonon",
+            "cohere-transcribe",
             "azure-speech",
         }:
             worker = await self._worker(parsed)
@@ -1151,7 +1153,12 @@ class InferenceService:
                 }
             finally:
                 await worker.close()
-        if parsed.connection.adapter in {"faster-whisper", "sherpa-parakeet", "fermion-phonon"}:
+        if parsed.connection.adapter in {
+            "faster-whisper",
+            "sherpa-parakeet",
+            "fermion-phonon",
+            "cohere-transcribe",
+        }:
             worker = await self._worker(parsed)
             return {
                 "available": True,

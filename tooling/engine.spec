@@ -13,7 +13,7 @@ import tomllib
 release = tomllib.loads((root / "release.toml").read_text(encoding="utf-8"))
 if not release.get("publisher", {}).get("repository"):
     resources.append((str(root / "engine/meeting_assistant/infrastructure/workers/runtime.py"), "developer-worker-sources"))
-    for family in ("whisper", "sherpa", "phonon", "pyannote", "embeddings", "azure-speech"):
+    for family in ("whisper", "sherpa", "phonon", "cohere", "pyannote", "embeddings", "azure-speech"):
         for name in ("worker.py", "uv.lock"):
             resources.append((str(root / "workers" / family / name), f"developer-worker-sources/{family}"))
 # pkgutil-based collection skips namespace directories used by service registration.

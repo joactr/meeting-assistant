@@ -204,11 +204,12 @@ def verify_runtime_catalogs(config: dict) -> None:
         "whisper",
         "sherpa",
         "phonon",
+        "cohere",
         "pyannote",
         "embeddings",
         "azure-speech",
     }:
-        raise RuntimeError("All six reviewed, signed Windows CPU runtime packages are required")
+        raise RuntimeError("All seven reviewed, signed Windows CPU runtime packages are required")
 
 
 def assemble(*, publish: bool) -> None:

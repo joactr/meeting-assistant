@@ -176,6 +176,16 @@ def test_phonon_is_local_with_word_timings_and_no_bias():
     assert not caps.streaming.native
 
 
+def test_cohere_is_local_with_word_timings_and_no_bias():
+    connection, profile = values("cohere-transcribe")
+    caps = resolve_capabilities(connection, profile)
+    assert caps.execution == "local"
+    assert caps.languages.select and caps.languages.detect
+    assert caps.timestamps.word and not caps.confidence
+    assert caps.vocabulary.mode == "none"
+    assert not caps.streaming.native
+
+
 def test_cloud_api_cannot_be_declared_local_to_bypass_consent():
     connection, profile = values("openai")
     connection.execution = "local"
