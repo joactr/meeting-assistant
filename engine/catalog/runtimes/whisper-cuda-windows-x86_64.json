@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-whisper-cuda-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-beta.1",
+  "revision": "1.0.0-beta.14",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "whisper-cuda-1.0.0-beta.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.1/whisper-cuda-1.0.0-beta.1-windows-x86_64.zip",
-      "bytes": 1473490337,
-      "sha256": "53b8a68ab62fc531a7a145b8fed14d5aa4e48745ccc4f8e4897972a5cd8e52dc"
+      "path": "whisper-cuda-1.0.0-beta.14-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.14/whisper-cuda-1.0.0-beta.14-windows-x86_64.zip",
+      "bytes": 1473597900,
+      "sha256": "9fa7703186ebe93bff49d1918ef8cdc3d9040cba8148ca74dfaf9fa34cf14b63"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "whisper",
-    "version": "1.0.0-beta.1",
+    "version": "1.0.0-beta.14",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-whisper.exe",
-    "executable_sha256": "d7194435400b16692eac19f0ffc7dd5a8dcf294e3a476ec6d36ec2a7c8aad79f",
+    "executable_sha256": "59fa7b159cc8e398752d072dbd0606f6d6866ff5753966ef9d92cdae6b2cf358",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -1579,7 +1579,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333490,
-        "sha256": "c4edfaff996af429c7823c1912b4598159a9bfe1fa894da1aff352c23d93e06e"
+        "sha256": "2926ff449f493b69a27ae2818f23a585aebb5692afd86aa92ef7f0a90173c573"
       },
       {
         "path": "_internal/click-8.5.0.dist-info/INSTALLER",
@@ -7013,23 +7013,23 @@
       },
       {
         "path": "meeting-whisper.exe",
-        "bytes": 10485625,
-        "sha256": "d7194435400b16692eac19f0ffc7dd5a8dcf294e3a476ec6d36ec2a7c8aad79f"
+        "bytes": 10594385,
+        "sha256": "59fa7b159cc8e398752d072dbd0606f6d6866ff5753966ef9d92cdae6b2cf358"
       },
       {
         "path": "third-party-notices.json",
         "bytes": 948202,
-        "sha256": "a55e82002d092d8e710d9c204cbcd4f5dc671632af9bcad269795addd27328d6"
+        "sha256": "016c61cda97d80baa02793c8d9ea9ad3429147fc1e73ca84071d77da9060b696"
       },
       {
         "path": "THIRD_PARTY_NOTICES.txt",
         "bytes": 927882,
-        "sha256": "6b4e6af751ac6618589ea947cc6fff227ea035cd299dbbe1adce8564cdc2611c"
+        "sha256": "c0c1c7b9df952aee34a20f036abf593bc755b75d4b34aba17b23c603a2e37817"
       }
     ],
     "build": {
-      "python": "3.12.15",
-      "worker_lock_sha256": "4c5abfc92137550a5248db65b0ba6b230d21e2a4600f9fabfb06d5d52705bedb",
+      "python": "3.12.10",
+      "worker_lock_sha256": "7bbf27789ba91b3b54fd5a38fb9aded7f49b3895189764cc5c07d6fe34ae0d30",
       "source_sha256": "701d6fe67b3f4f1486cc0c91a181cd4b8028c50345b918d76258530ab8668ba8",
       "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a"
     },
@@ -7043,11 +7043,10 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "53b8a68ab62fc531a7a145b8fed14d5aa4e48745ccc4f8e4897972a5cd8e52dc",
+    "artifact_sha256": "9fa7703186ebe93bff49d1918ef8cdc3d9040cba8148ca74dfaf9fa34cf14b63",
     "reviewer": "joactr (release owner)",
     "evidence": [
-      "whisper-cuda-1.0.0-beta.1-windows-x86_64.zip: bundled third-party-notices.json and runtime-manifest.json reviewed",
-      "NVIDIA CUDA/cuDNN EULA redistribution terms accepted by release owner 2026-10-24"
+      "whisper-cuda-1.0.0-beta.14-windows-x86_64.zip: bundled third-party-notices.json and runtime-manifest.json reviewed"
     ]
   },
   "transformations": [
@@ -7064,13 +7063,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 7137227064,
+    "free_disk_bytes": 7137553344,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": true
   },
-  "signature": "WoIpOeyq9vGt+hqGPkXu7UND3dQgshJNeYg2ZLVMPc5LNvfzpxgYRECCgdJdWC0UG2z0ZN8Hwd4fSpo+WGcNCw==",
+  "signature": "LiMdrfZVEAHz5bOxe+lNZqK/4PYizB3cm0HLSPvUTYtWYhj7nIIgc0WclRhrnLJJKr4LMy2Z4o+Do5lDEsVXDQ==",
   "blocked_reason": null
 }

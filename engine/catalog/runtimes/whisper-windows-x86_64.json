@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-whisper-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-beta.1",
+  "revision": "1.0.0-beta.14",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "whisper-1.0.0-beta.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.1/whisper-1.0.0-beta.1-windows-x86_64.zip",
-      "bytes": 100795965,
-      "sha256": "c12b9f4f434c3fb1a9342bfb55139284160e32f896eb1df9a8e48c267d061491"
+      "path": "whisper-1.0.0-beta.14-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.14/whisper-1.0.0-beta.14-windows-x86_64.zip",
+      "bytes": 100903280,
+      "sha256": "025b5607cad7ddf3d2c7269cd4e4e1610372a4e7cbf7629da16e323a4b86a693"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "whisper",
-    "version": "1.0.0-beta.1",
+    "version": "1.0.0-beta.14",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-whisper.exe",
-    "executable_sha256": "85f8cdbe1148baf3898d7a6424c757c9689a186d6bd3b1d17f7c183fc183d740",
+    "executable_sha256": "979a0836718e5faf54099fa660dfbb88a1889687a1707dd29db22424aeb6cf41",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -1579,7 +1579,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333490,
-        "sha256": "94249c6c445de0c1bb484bf80ea81cff0ba7fb4b03a5f7ff2b6d6b5b2888393b"
+        "sha256": "6b3c22377275f1ad6df00d3562a49b7687cab53164d28262fb0d7aa50fad86cc"
       },
       {
         "path": "_internal/click-8.5.0.dist-info/INSTALLER",
@@ -6853,23 +6853,23 @@
       },
       {
         "path": "meeting-whisper.exe",
-        "bytes": 10458190,
-        "sha256": "85f8cdbe1148baf3898d7a6424c757c9689a186d6bd3b1d17f7c183fc183d740"
+        "bytes": 10566950,
+        "sha256": "979a0836718e5faf54099fa660dfbb88a1889687a1707dd29db22424aeb6cf41"
       },
       {
         "path": "third-party-notices.json",
         "bytes": 807107,
-        "sha256": "23c9f83941c3bf4a4506a6c18f8ba2e7b9e6a8a894fc67d227d1ed81869e92cd"
+        "sha256": "01d2dbfc1df7c9da277281e083b03eb5c077c435adfb95ef86144b91923aa9d1"
       },
       {
         "path": "THIRD_PARTY_NOTICES.txt",
         "bytes": 787577,
-        "sha256": "48b992ac1bd8268adbc75b2403f1dfc0c07c7c3a5b5b5c97ecab20157636d541"
+        "sha256": "adf1f04f8736b3f0399a2c7ca762926123fdca12fc0f96f6327207f83f3c77b5"
       }
     ],
     "build": {
-      "python": "3.12.15",
-      "worker_lock_sha256": "41a306b0591c199bb577b696ed915da1efac07370bbda6c73a160924c68f056b",
+      "python": "3.12.10",
+      "worker_lock_sha256": "b89c9a58e438d2f2b1f207e96f4307f1371c7813c7270938030d07fc9d270080",
       "source_sha256": "701d6fe67b3f4f1486cc0c91a181cd4b8028c50345b918d76258530ab8668ba8",
       "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a"
     },
@@ -6885,10 +6885,10 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "c12b9f4f434c3fb1a9342bfb55139284160e32f896eb1df9a8e48c267d061491",
+    "artifact_sha256": "025b5607cad7ddf3d2c7269cd4e4e1610372a4e7cbf7629da16e323a4b86a693",
     "reviewer": "joactr (release owner)",
     "evidence": [
-      "whisper-1.0.0-beta.1-windows-x86_64.zip: bundled third-party-notices.json and runtime-manifest.json reviewed"
+      "whisper-1.0.0-beta.14-windows-x86_64.zip: bundled third-party-notices.json and runtime-manifest.json reviewed"
     ]
   },
   "transformations": [
@@ -6905,13 +6905,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 811491018,
+    "free_disk_bytes": 811817298,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "JmvazdFfLGY7yDDBHE13sgn6qHkzynIkFXjHUqIdiErX+haOsDnbkM4mdg0YuIi+RWF8wp/k0X1UabMXxwArDQ==",
+  "signature": "sQeZujrTQwdcsjFJNBKgfcheqjNP/FSsHP1wp4BebobhIRHYNAPmyLJVLsnaiyfLlIqWA4BWX8oLA2q4X2OgDg==",
   "blocked_reason": null
 }

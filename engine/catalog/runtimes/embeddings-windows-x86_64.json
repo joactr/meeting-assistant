@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-embeddings-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-beta.1",
+  "revision": "1.0.0-beta.14",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "embeddings-1.0.0-beta.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.1/embeddings-1.0.0-beta.1-windows-x86_64.zip",
-      "bytes": 46993129,
-      "sha256": "f09567acdd3b592978a11779dbc5818b1ec14e7d1d57e6b8250ac8df60a6bb42"
+      "path": "embeddings-1.0.0-beta.14-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.14/embeddings-1.0.0-beta.14-windows-x86_64.zip",
+      "bytes": 46993774,
+      "sha256": "9bc2f744bf4e243933dd03c1ad7fbbca7c8a92f945529e18a471d647255cc6fe"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "embeddings",
-    "version": "1.0.0-beta.1",
+    "version": "1.0.0-beta.14",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-embeddings.exe",
-    "executable_sha256": "f650b1af5781bca8876352cc48c1b181176c543d1f9b87253f6b9e7ab956961e",
+    "executable_sha256": "fd2d845455f138bfb05c4eb49f5781d14fb09ec790d5c7a4b24d041af3d9848c",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -304,7 +304,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333490,
-        "sha256": "b79b0a8b14595a1ed965f91b2e0666437dab24a3c5fcebd64bcdfeaecbd53fd5"
+        "sha256": "6d313cc062c3afae4e85be96498d1b22003f4d5f7f5f0ac14db34313f518a1ab"
       },
       {
         "path": "_internal/libcrypto-3-x64.dll",
@@ -6983,23 +6983,23 @@
       },
       {
         "path": "meeting-embeddings.exe",
-        "bytes": 8694316,
-        "sha256": "f650b1af5781bca8876352cc48c1b181176c543d1f9b87253f6b9e7ab956961e"
+        "bytes": 8694318,
+        "sha256": "fd2d845455f138bfb05c4eb49f5781d14fb09ec790d5c7a4b24d041af3d9848c"
       },
       {
         "path": "third-party-notices.json",
         "bytes": 790083,
-        "sha256": "6035b7c2b8931e09a7879fcf6d027a59d19e2f4df024a8c381ff6a25a3c3f593"
+        "sha256": "8ffd83db0ce7808db201b4970b251c654579cca83be0d792f4f8ef54994387df"
       },
       {
         "path": "THIRD_PARTY_NOTICES.txt",
         "bytes": 772010,
-        "sha256": "36a403e7996adb106e5f770cf384ea14e75f12f4a0ba1d4afd57ed03eccc03dd"
+        "sha256": "83fd682950948d7e583670702809877b7002a432e22bf10edf5af4603a145e9c"
       }
     ],
     "build": {
-      "python": "3.12.15",
-      "worker_lock_sha256": "d95ecdbe69345f7857865c42fab2b86d1cd87a48d0e6f5f593d5f04fbc490fab",
+      "python": "3.12.10",
+      "worker_lock_sha256": "2956bd0c30254697a83c88b95be9fa7918f30f06a1cb0217af3fa0e70bbb0140",
       "source_sha256": "0f63539f8ae7b3e64fa8a06a5379f0240518af1a53238f8e8d56c428719993d1",
       "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a"
     },
@@ -7015,10 +7015,10 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "f09567acdd3b592978a11779dbc5818b1ec14e7d1d57e6b8250ac8df60a6bb42",
+    "artifact_sha256": "9bc2f744bf4e243933dd03c1ad7fbbca7c8a92f945529e18a471d647255cc6fe",
     "reviewer": "joactr (release owner)",
     "evidence": [
-      "embeddings-1.0.0-beta.1-windows-x86_64.zip: bundled third-party-notices.json and runtime-manifest.json reviewed"
+      "embeddings-1.0.0-beta.14-windows-x86_64.zip: bundled third-party-notices.json and runtime-manifest.json reviewed"
     ]
   },
   "transformations": [
@@ -7035,13 +7035,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 383792988,
+    "free_disk_bytes": 383792994,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "xoVglbXiKT5bpiIX4JwhE9Mpq434snhC7IqefSqUmOWOSI7Q7b3GqGCsgvq5VoQzpUhplj/GFpVHJO/6pDXWBQ==",
+  "signature": "HLXo0OcNqAeAfU5amuaBYSW1f4N5M8YW5cJDrLiQZpWlUwE5iOtk1O3qZpjIV3zVP4x+G+Q5FRSK095I110LCA==",
   "blocked_reason": null
 }
