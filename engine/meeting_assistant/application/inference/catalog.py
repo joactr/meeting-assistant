@@ -45,8 +45,17 @@ def safe_member(name: str) -> Path:
 
 
 def _sha256(path: Path) -> str:
-    with path.open("rb") as source:
+    with _long(path).open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def _long(path: Path) -> Path:
+    # Windows MAX_PATH: deep runtime trees (e.g. torch headers) exceed 260 chars
+    # under the staging dir; the \\?\ device prefix opts out of the limit.
+    text = str(path)
+    if os.name == "nt" and len(text) > 240 and not text.startswith("\\\\?\\"):
+        return Path("\\\\?\\" + text)
+    return path
 
 
 def extract_verified(
@@ -61,7 +70,7 @@ def extract_verified(
         count += 1
         if count > max_files or total > expanded_limit:
             raise ProviderError("permission", "Archive extraction exceeds declared limits")
-        path.parent.mkdir(parents=True, exist_ok=True)
+        _long(path.parent).mkdir(parents=True, exist_ok=True)
         return path
 
     if zipfile.is_zipfile(archive):
@@ -74,12 +83,12 @@ def extract_verified(
                     )
                 path = authorize(item.filename, item.file_size)
                 if item.is_dir():
-                    path.mkdir(parents=True, exist_ok=True)
+                    _long(path).mkdir(parents=True, exist_ok=True)
                 else:
-                    with source.open(item) as reader, path.open("xb") as writer:
+                    with source.open(item) as reader, _long(path).open("xb") as writer:
                         shutil.copyfileobj(reader, writer, length=1024 * 1024)
                     if (item.external_attr >> 16) & 0o111:
-                        path.chmod(path.stat().st_mode | 0o700)
+                        _long(path).chmod(_long(path).stat().st_mode | 0o700)
     else:
         with tarfile.open(archive, "r:*") as source:
             for item in source:
@@ -89,14 +98,14 @@ def extract_verified(
                     )
                 path = authorize(item.name, item.size)
                 if item.isdir():
-                    path.mkdir(parents=True, exist_ok=True)
+                    _long(path).mkdir(parents=True, exist_ok=True)
                 else:
                     reader = source.extractfile(item)
                     assert reader is not None
-                    with reader, path.open("xb") as writer:
+                    with reader, _long(path).open("xb") as writer:
                         shutil.copyfileobj(reader, writer, length=1024 * 1024)
                     if item.mode & 0o111:
-                        path.chmod(path.stat().st_mode | 0o700)
+                        _long(path).chmod(_long(path).stat().st_mode | 0o700)
 
 
 class CatalogService:
@@ -516,7 +525,7 @@ class CatalogService:
                 ) from None
             archive = staging / safe_member(resolved[0]["path"])
             expanded = staging / "expanded"
-            shutil.rmtree(expanded, ignore_errors=True)
+            shutil.rmtree(_long(expanded), ignore_errors=True)
             expanded.mkdir()
             await asyncio.to_thread(extract_verified, archive, expanded, expanded_limit=required)
             (expanded / "resolved-catalog.json").write_text(
@@ -543,7 +552,7 @@ class CatalogService:
         )
         os.replace(temporary, pointer)
         if entry["role"] == "runtime":
-            shutil.rmtree(staging, ignore_errors=True)
+            shutil.rmtree(_long(staging), ignore_errors=True)
         return {
             "id": identity,
             "revision": entry["revision"],
@@ -587,7 +596,7 @@ class CatalogService:
             or (target / "runtime-manifest.json").exists()
         ):
             raise ProviderError("permission", "Refusing to remove an unrecognized user directory")
-        shutil.rmtree(target)
+        shutil.rmtree(_long(target))
         pointer = folder / "active.json"
         if (
             pointer.exists()

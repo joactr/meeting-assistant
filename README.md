@@ -20,7 +20,7 @@ Fireflies or Granola.
 ## Highlights
 
 - **Runs on your machine.** Speech recognition runs locally on the CPU, or on an NVIDIA GPU with the optional CUDA pack (Whisper large-v3-turbo: an 8 s clip in 0.25 s on an RTX 4090, 7.8 s on CPU).
-- **Pick your model.** Whisper small, large-v3 and large-v3-turbo; Parakeet; Phonon-2.5 (25 languages, 156 MB); Cohere Transcribe 2 Nano (450M, 14 languages, 912 MB) and Cohere Transcribe 2 (14 languages, 4.3 GB). Models download on demand, pinned to an exact revision, after you accept their license.
+- **Pick your model.** Whisper small, large-v3 and large-v3-turbo; Parakeet; Phonon-2.5 (25 languages, 156 MB); Cohere Transcribe 2 Nano (450M, 14 languages, 912 MB) and Cohere Transcribe 2 (14 languages, 4.3 GB) — Cohere runs on CPU or an NVIDIA GPU. Models download on demand, pinned to an exact revision, after you accept their license.
 - **Knows who spoke.** Microphone and system audio are captured separately (WASAPI loopback); optional pyannote diarization separates remote speakers. Speakers and text are editable, with revision history and undo.
 - **Actions with receipts.** Actions, decisions, risks and important moments each cite the transcript line they came from, and follow-ups are tracked across meetings. AI summaries and extraction use the LLM you choose: local Ollama, OpenRouter, or your own OpenAI, Anthropic, Gemini or Azure key. Cloud use is opt-in per destination.
 - **Minutes in one click.** **Make minutes** writes Summary, Decisions, Actions and Follow-ups from the transcript and your notes and saves them straight away; edit them afterwards if needed.

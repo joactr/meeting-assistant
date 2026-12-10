@@ -115,6 +115,13 @@ async def test_export_includes_complete_meeting_library_without_foreign_results(
         assert phrase in minutes["text"]
     assert "Foreign confidential" not in minutes["text"]
     assert "Unreviewed candidate" not in minutes["text"]
+    docx = await workspace.adispatch(
+        "export.create", {"meeting_id": selected["id"], "format": "docx"}
+    )
+    assert docx["filename"].endswith(".docx")
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(docx["content"]))) as archive:
+        document = archive.read("word/document.xml").decode()
+    assert "Selected summary 204" in document
 
 
 @pytest.mark.asyncio

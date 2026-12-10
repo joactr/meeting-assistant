@@ -192,6 +192,61 @@ def srt(data: JSONDocument) -> str:
     return "\n".join(chunks)
 
 
+def docx_bytes(text: str) -> bytes:
+    """Minimal .docx (OOXML) rendering of the markdown export; no extra dependency."""
+    from xml.sax.saxutils import escape
+
+    def paragraph(content: str, *, bold: bool = False, size: int | None = None) -> str:
+        props = ("<w:b/>" if bold else "") + (f'<w:sz w:val="{size}"/>' if size else "")
+        run = (
+            f"<w:r>{f'<w:rPr>{props}</w:rPr>' if props else ''}"
+            f'<w:t xml:space="preserve">{escape(content)}</w:t></w:r>'
+        )
+        return f"<w:p>{run}</w:p>"
+
+    paragraphs: list[str] = []
+    for raw in text.splitlines():
+        line = raw.replace("**", "").replace("`", "").strip()
+        if not line:
+            continue
+        if line.startswith("# "):
+            paragraphs.append(paragraph(line[2:], bold=True, size=36))
+        elif line.startswith("## "):
+            paragraphs.append(paragraph(line[3:], bold=True, size=28))
+        elif line.startswith("### "):
+            paragraphs.append(paragraph(line[4:], bold=True, size=24))
+        elif line.startswith("- "):
+            paragraphs.append(paragraph("• " + line[2:]))
+        else:
+            paragraphs.append(paragraph(line))
+    document = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+        + "".join(paragraphs)
+        + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>'
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            "</Types>",
+        )
+        archive.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+            "</Relationships>",
+        )
+        archive.writestr("word/document.xml", document)
+    return buffer.getvalue()
+
+
 def export_meeting(w: Workspace, p: JSONDocument) -> JSONDocument:
     data = snapshot(w, p["meeting_id"])
     fmt = p.get("format", "markdown")
@@ -202,9 +257,9 @@ def export_meeting(w: Workspace, p: JSONDocument) -> JSONDocument:
         or "meeting"
     )
     require(
-        fmt in ("markdown", "email", "pdf", "srt", "json"),
+        fmt in ("markdown", "email", "pdf", "docx", "srt", "json"),
         "invalid_format",
-        "Supported exports: markdown, email text, PDF, SRT and JSON.",
+        "Supported exports: markdown, email text, PDF, Word (DOCX), SRT and JSON.",
         status=422,
     )
     if fmt in ("markdown", "email"):
@@ -223,6 +278,10 @@ def export_meeting(w: Workspace, p: JSONDocument) -> JSONDocument:
         body = (canonical(data) + "\n").encode()
         mime = "application/json"
         suffix = "json"
+    elif fmt == "docx":
+        body = docx_bytes(markdown(data, bool(p.get("include_transcript", False))))
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        suffix = "docx"
     else:
         import reportlab
         from reportlab.lib import utils

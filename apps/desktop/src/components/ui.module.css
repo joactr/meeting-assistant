@@ -153,10 +153,18 @@
   background: var(--color-sheet-2);
   color: var(--color-ink-2);
   font-size: var(--text-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .notice p {
   margin: 0;
+  min-width: 0;
+}
+
+.notice > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .notice strong {
@@ -391,6 +399,8 @@
 .command {
   display: inline-grid;
   gap: var(--space-xs);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dangerButton {

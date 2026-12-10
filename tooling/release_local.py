@@ -61,11 +61,21 @@ def github_token() -> str:
 
 
 def changed_families() -> list[str]:
-    """Families whose signed descriptor was built from different worker source/lock/protocol."""
+    """Families whose signed descriptor was built from different worker source/lock/protocol,
+    plus families with a source descriptor but no signed build yet (new packs)."""
     protocol = release.digest(ROOT / "engine/meeting_assistant/infrastructure/workers/runtime.py")
-    changed = []
-    for descriptor in sorted(RUNTIMES.glob(f"*-{PLATFORM}.json")):
-        family = descriptor.name.removesuffix(f"-{PLATFORM}.json")
+    signed = {
+        descriptor.name.removesuffix(f"-{PLATFORM}.json")
+        for descriptor in RUNTIMES.glob(f"*-{PLATFORM}.json")
+    }
+    changed = [
+        descriptor.name.removesuffix(".json")
+        for descriptor in sorted(RUNTIMES.glob("*.json"))
+        if not descriptor.name.endswith(f"-{PLATFORM}.json")
+        and descriptor.name.removesuffix(".json") not in signed
+    ]
+    for family in sorted(signed):
+        descriptor = RUNTIMES / f"{family}-{PLATFORM}.json"
         built = json.loads(descriptor.read_text(encoding="utf-8"))["runtime_manifest"]["build"]
         current = {
             "worker_lock_sha256": release.digest(ROOT / "workers" / family / "uv.lock"),

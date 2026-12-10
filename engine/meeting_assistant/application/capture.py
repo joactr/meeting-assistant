@@ -47,6 +47,8 @@ class AudioPipeline:
         self.diarized_ns: dict[tuple[int, int], int] = {}
         self.diarization_task: asyncio.Task[dict[str, Any]] | None = None
         self.diarization_disabled: set[tuple[int, int]] = set()
+        self.diarization_failures: dict[tuple[int, int], int] = {}
+        self.asr_failures: dict[tuple[int, int], int] = {}
         self.pending_ms: dict[tuple[int, int], int] = {}
         self.misses: dict[tuple[int, int], int] = {}
         # Sources whose audio socket is open: their packets can still arrive.
@@ -221,10 +223,17 @@ class AudioPipeline:
                             return
                         try:
                             done.result()
+                            self.diarization_failures.pop(source_key, None)
                         except Exception as exc:
                             # One bad window (the installed pyannote pack fails a window where a
                             # speaker talks too briefly to embed) must not end labelling.
                             if getattr(exc, "code", None) == "invalid_input":
+                                return
+                            # A cold-start failure is transient: retry on later windows and
+                            # only give up (and alert) after three failures in a row.
+                            failures = self.diarization_failures.get(source_key, 0) + 1
+                            self.diarization_failures[source_key] = failures
+                            if failures < 3:
                                 return
                             self.diarization_disabled.add(source_key)
                             self.workspace.emit(
@@ -606,6 +615,7 @@ class AudioPipeline:
             try:
                 done.result()
             except Exception as exc:
+                self.asr_failures[key] = self.asr_failures.get(key, 0) + 1
                 w = self.workspace
                 with w.transaction():
                     self.record_gap(
@@ -617,12 +627,22 @@ class AudioPipeline:
                             "error_code": exc.code if isinstance(exc, AppError) else "asr_failed",
                         },
                     )
-                    w.emit(
-                        "capture.attention",
-                        {
-                            "source_id": source["id"],
-                            "code": exc.code if isinstance(exc, AppError) else "asr_failed",
-                        },
+                    # One failed chunk (e.g. cold start) is a gap, not an alert; warn only
+                    # when transcription is actually stalled (3 in a row).
+                    if self.asr_failures[key] == 3:
+                        w.emit(
+                            "capture.attention",
+                            {
+                                "source_id": source["id"],
+                                "code": exc.code if isinstance(exc, AppError) else "asr_failed",
+                            },
+                            meeting_id=source["meeting_id"],
+                        )
+            else:
+                if self.asr_failures.pop(key, 0) >= 3:
+                    self.workspace.emit(
+                        "capture.recovered",
+                        {"source_id": source["id"]},
                         meeting_id=source["meeting_id"],
                     )
 

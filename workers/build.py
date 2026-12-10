@@ -33,6 +33,7 @@ FAMILIES = {
     "sherpa": ["sherpa_onnx"],
     "phonon": ["fermion", "torch"],
     "cohere": ["transformers", "torch", "torchaudio", "kernels"],
+    "cohere-cuda": ["transformers", "torch", "torchaudio", "kernels"],
     "pyannote": [
         "pyannote.audio",
         "pyannote.core",
@@ -154,6 +155,11 @@ def main():
     command.extend(["--collect-all", "numpy", str(worker_source)])
     subprocess.run(command, check=True, cwd=root, env=environment)
     package = output / "package" / f"meeting-{runtime_family}"
+    # C headers are never loaded at runtime; they also create the deepest paths
+    # in the tree (Windows MAX_PATH failures on long usernames).
+    torch_include = package / "_internal" / "torch" / "include"
+    if torch_include.is_dir():
+        shutil.rmtree(torch_include)
     notices = subprocess.run(
         [
             uv,

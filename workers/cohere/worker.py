@@ -1,4 +1,4 @@
-"""Cohere Transcribe 2 / 2 Nano (transformers cohere_asr_v2) on CPU; native word timings."""
+"""Cohere Transcribe 2 / 2 Nano (transformers cohere_asr_v2) on CPU or CUDA; native word timings."""
 
 from pathlib import Path
 
@@ -28,8 +28,12 @@ class CohereRuntime:
         import torch
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
-        if options.get("device", "cpu") != "cpu":
-            raise ValueError("Cohere worker pack is CPU-only")
+        device = options.get("device", "cpu")
+        if device not in ("cpu", "cuda"):
+            raise ValueError(f"Unsupported Cohere device: {device}")
+        if device == "cuda" and not torch.cuda.is_available():
+            raise ValueError("Cohere CUDA requested but no NVIDIA GPU is available")
+        self.device = device
         try:
             torch.set_num_threads(max(1, int(options.get("num_threads", 4))))
         except (TypeError, ValueError, RuntimeError):
@@ -37,8 +41,12 @@ class CohereRuntime:
         self.torch = torch
         self.processor = AutoProcessor.from_pretrained(str(model_directory), local_files_only=True)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
-            str(model_directory), local_files_only=True, dtype=torch.float32
+            str(model_directory),
+            local_files_only=True,
+            dtype=torch.float16 if device == "cuda" else torch.float32,
         )
+        if device == "cuda":
+            self.model.to("cuda")
         self.model.eval()
 
     def capabilities(self):
@@ -86,7 +94,7 @@ class CohereRuntime:
             if samples.size == 0:
                 return self._hypothesis(payload, origin, end_ms, "", [], language)
             inputs = self.processor.apply_transcription_request(samples, language=language)
-            inputs = inputs.to("cpu", dtype=self.model.dtype)
+            inputs = inputs.to(self.device, dtype=self.model.dtype)
             with self.torch.inference_mode():
                 outputs = self.model.generate(**inputs, return_alignment_logits=True)
             if cancelled.is_set():

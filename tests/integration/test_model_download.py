@@ -36,6 +36,29 @@ async def settled(w: Workspace) -> dict | None:
 
 async def test_unexpected_error_fails_the_download_and_allows_retry(workspace, monkeypatch):
     calls = 0
+    # The source catalog has no signed runtime; provide a fake one so the model
+    # resolves a runtime (the handler refuses local models without one).
+    from meeting_assistant.infrastructure.workers.developer import target
+
+    real_entries = CatalogService.entries
+
+    def entries(self):
+        items = real_entries(self)
+        items.append(
+            {
+                "id": "runtime-whisper-test",
+                "role": "runtime",
+                "revision": "1.0.0",
+                "files": [{"bytes": 0}],
+                "blocked_reason": None,
+                "platforms": [target()],
+                "runtime": {"family": "whisper"},
+                "runtime_manifest": {"family": "whisper", "protocol_major": 1},
+            }
+        )
+        return items
+
+    monkeypatch.setattr(CatalogService, "entries", entries)
 
     async def boom(self, identity, **kwargs):
         nonlocal calls

@@ -21,7 +21,7 @@ from .catalog import CatalogService
 from .command_models import COMMAND_MODELS
 from .policies import connection_value, profile_value, resolve_policy
 from .service import InferenceService, maybe_await
-from .setup import provision_local, setup_llm, setup_models, setup_status
+from .setup import LOCAL_ROLES, provision_local, setup_llm, setup_models, setup_status
 
 if TYPE_CHECKING:
     from ...workspace import Workspace
@@ -287,7 +287,9 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
             runtime = matching[0] if matching else None
             entry["runtime_id"] = runtime["id"] if runtime else None
             entry["gpu"] = bool(runtime and "host_check" in runtime)
-            entry["installed"] = installed(entry) and (runtime is None or installed(runtime))
+            entry["installed"] = installed(entry) and (
+                not family or (runtime is not None and installed(runtime))
+            )
         for entry in entries:
             if entry["id"] in downloads:
                 entry["download"] = dict(downloads[entry["id"]])
@@ -303,6 +305,12 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
         by_id = {entry["id"]: entry for entry in await annotated()}
         entry = by_id[catalog.entry(p["id"])["id"]]
         runtime = by_id.get(entry.get("runtime_id") or "")
+        if runtime is None and entry.get("role") in LOCAL_ROLES:
+            raise ProviderError(
+                "model_missing",
+                "No runtime package is available for this model on this platform yet; "
+                "nothing was downloaded.",
+            )
         ids = [entry["id"]] + ([runtime["id"]] if runtime else [])
         needed = [by_id[i] for i in ids if not installed(by_id[i])]
         consent: dict[str, Any] = {

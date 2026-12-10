@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "id": "runtime-cohere-cuda",
+  "role": "runtime",
+  "revision": "1.0.0",
+  "source": "https://pypi.org/project/transformers/5.27.0/",
+  "upstream_version": "5.27.0",
+  "upstream_artifacts": [
+    {
+      "filename": "transformers-5.27.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/aa/4a/8685d77929f94747517cb0ecbb0262ebbe9e2888c5655353a97126dad7c3/transformers-5.27.0-py3-none-any.whl",
+      "bytes": 14023720,
+      "sha256": "ce1887eb0c67d2d2a9fb7638c3f979a4b0619845ac9343a88a0c3bf7068c3b84",
+      "packagetype": "bdist_wheel"
+    }
+  ],
+  "files": [],
+  "license": {
+    "spdx": "Apache-2.0",
+    "url": "https://spdx.org/licenses/Apache-2.0.html",
+    "attribution": "The Hugging Face transformers contributors",
+    "redistribution_review": "required for complete packaged native/codec dependency closure"
+  },
+  "transformations": [
+    "Isolated PyInstaller CUDA executable built from exact worker uv.lock; no weights"
+  ],
+  "gating": {
+    "required": false,
+    "terms_url": null
+  },
+  "platforms": [
+    "windows-x86_64",
+    "linux-x86_64"
+  ],
+  "platform_status": {
+    "windows-x86_64": "requires packaged runtime and actual model smoke",
+    "linux-x86_64": "experimental-untested"
+  },
+  "unsupported_platforms": {
+    "macos-aarch64": "CUDA is not available on macOS",
+    "macos-x86_64": "CUDA is not available on macOS"
+  },
+  "host_requirements": {
+    "gpu": {
+      "vendor": "nvidia",
+      "min_driver_major": 560,
+      "min_vram_bytes": 2147483648,
+      "note": "CUDA 12.6 torch build; driver 560 or newer; about 2 GiB free GPU memory"
+    }
+  },
+  "runtime": {
+    "family": "cohere",
+    "version_range": ">=1.0.0,<2.0.0"
+  },
+  "minimum_resources": {
+    "free_disk_bytes": null,
+    "ram_bytes": null,
+    "gpu_vram_bytes": 2147483648,
+    "note": "Exact packaged bytes/resources determined by target-native build; no unmeasured claim"
+  },
+  "capability_profile": {
+    "protocol_major": 1,
+    "cpu_baseline": false,
+    "gpu_variant": true
+  },
+  "signature": null,
+  "blocked_reason": "Target-native self-contained runtime archive, public release URL, complete native/codec notices and detached project signature must be supplied by release build; upstream wheel hashes are real source provenance, not fabricated runtime hashes",
+  "build_command": "python workers/build.py cohere-cuda --accept-runtime-license --output dist/workers"
+}
