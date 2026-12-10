@@ -37,6 +37,20 @@ REVIEWED_HOSTS = {
 }
 
 
+def _reviewed_host(hostname: str | None) -> bool:
+    # HF rotates CDN hostnames by region/account (cdn-lfs-eu-1.hf.co,
+    # cdn-lfs-eu-1.huggingface.co, ...). Any subdomain of HF's own zones is
+    # acceptable: file integrity comes from the catalog-pinned SHA256, not
+    # from the serving host.
+    if hostname is None:
+        return False
+    return (
+        hostname in REVIEWED_HOSTS
+        or hostname.endswith(".hf.co")
+        or hostname.endswith(".huggingface.co")
+    )
+
+
 def safe_member(name: str) -> Path:
     value = PurePosixPath(name.replace("\\", "/"))
     if value.is_absolute() or ".." in value.parts or any(":" in part for part in value.parts):
@@ -163,7 +177,7 @@ class CatalogService:
             parsed = urlsplit(current)
             if (
                 parsed.scheme != "https"
-                or parsed.hostname not in REVIEWED_HOSTS
+                or not _reviewed_host(parsed.hostname)
                 or parsed.username
                 or parsed.password
             ):
