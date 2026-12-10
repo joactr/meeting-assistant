@@ -234,13 +234,37 @@ def main():
         for path in sorted(package.rglob("*")):
             if path.is_file():
                 zipped.write(path, path.relative_to(package).as_posix())
-    asset_url = (
-        f"https://github.com/{repository}/releases/download/v{args.version}/{archive.name}"
-        if repository
-        else None
-    )
+    # GitHub release assets are capped at 2 GiB; split oversized archives
+    # into ordered parts. The engine verifies each part's SHA256, then
+    # concatenates them back into the archive before extraction.
+    part_limit = 1_900_000_000
+    archive_parts = [archive]
+    if archive.stat().st_size > part_limit:
+        archive_parts = []
+        with archive.open("rb") as source:
+            index = 1
+            while chunk := source.read(part_limit):
+                part = output / f"{output.name}.part{index}.zip"
+                part.write_bytes(chunk)
+                archive_parts.append(part)
+                index += 1
+        archive.unlink()
+    combined = hashlib.sha256()
+    for part in archive_parts:
+        with part.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                combined.update(chunk)
+    archive_sha256 = combined.hexdigest()
+
+    def asset_url(name: str) -> str | None:
+        return (
+            f"https://github.com/{repository}/releases/download/v{args.version}/{name}"
+            if repository
+            else None
+        )
+
     blockers = []
-    if not asset_url:
+    if not asset_url(archive_parts[0].name):
         blockers.append("Actual public GitHub repository is not configured")
     blockers.append(
         "Artifact-level license/codec redistribution review and separate catalog signing are required"
@@ -253,11 +277,12 @@ def main():
         "source": "target-native frozen-lock source build",
         "files": [
             {
-                "path": archive.name,
-                "url": asset_url,
-                "bytes": archive.stat().st_size,
-                "sha256": digest(archive),
+                "path": part.name,
+                "url": asset_url(part.name),
+                "bytes": part.stat().st_size,
+                "sha256": digest(part),
             }
+            for part in archive_parts
         ],
         "runtime_manifest": manifest,
         "license": primary["license"],
@@ -284,7 +309,7 @@ def main():
         json.dumps(
             {
                 "output": str(output),
-                "archive_sha256": digest(archive),
+                "archive_sha256": archive_sha256,
                 "catalog": str(catalog_path),
                 "signed": False,
                 "release_ready": False,

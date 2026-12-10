@@ -538,6 +538,13 @@ class CatalogService:
                     "permission", "Runtime catalog signature verification failed"
                 ) from None
             archive = staging / safe_member(resolved[0]["path"])
+            if len(resolved) > 1:
+                combined = staging / "archive.zip"
+                with _long(combined).open("wb") as output:
+                    for item in resolved:
+                        with _long(staging / safe_member(item["path"])).open("rb") as part:
+                            shutil.copyfileobj(part, output, 1024 * 1024)
+                archive = combined
             expanded = staging / "expanded"
             shutil.rmtree(_long(expanded), ignore_errors=True)
             expanded.mkdir()

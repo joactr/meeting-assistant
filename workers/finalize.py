@@ -21,16 +21,25 @@ def finalize(catalog: Path, audit_path: Path, signing_key: Path) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Configure the actual public publisher repository")
     descriptor = json.loads(catalog.read_text(encoding="utf-8"))
-    if descriptor.get("role") != "runtime" or len(descriptor.get("files", [])) != 1:
-        raise ValueError("Expected one target-native runtime archive")
-    file = descriptor["files"][0]
-    if Path(file["path"]).name != file["path"]:
-        raise ValueError("Runtime archive must be adjacent to its catalog")
-    archive = catalog.parent / file["path"]
-    with archive.open("rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest()
-    if actual != file["sha256"] or archive.stat().st_size != file["bytes"]:
-        raise ValueError("Runtime archive no longer matches its build descriptor")
+    files = descriptor.get("files", [])
+    if descriptor.get("role") != "runtime" or not files:
+        raise ValueError("Expected target-native runtime archive parts")
+    combined = hashlib.sha256()
+    for file in files:
+        if Path(file["path"]).name != file["path"]:
+            raise ValueError("Runtime archive must be adjacent to its catalog")
+        archive = catalog.parent / file["path"]
+        part_hash = hashlib.sha256()
+        with archive.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                part_hash.update(chunk)
+                combined.update(chunk)
+        if part_hash.hexdigest() != file["sha256"] or archive.stat().st_size != file["bytes"]:
+            raise ValueError("Runtime archive no longer matches its build descriptor")
+        file["url"] = (
+            f"https://github.com/{repository}/releases/download/v{descriptor['revision']}/{archive.name}"
+        )
+    actual = combined.hexdigest()
     audit = json.loads(audit_path.read_text(encoding="utf-8"))
     if not (
         audit.get("approved") is True
@@ -45,9 +54,6 @@ def finalize(catalog: Path, audit_path: Path, signing_key: Path) -> None:
     public = key.public_key().public_bytes_raw()
     if public != base64.b64decode(config["updates"]["catalog_public_key"], validate=True):
         raise ValueError("Signing key does not match the configured catalog trust root")
-    file["url"] = (
-        f"https://github.com/{repository}/releases/download/v{descriptor['revision']}/{archive.name}"
-    )
     descriptor["license_audit"] = audit
     descriptor["blocked_reason"] = None
     canonical = json.dumps(

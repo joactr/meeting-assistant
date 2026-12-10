@@ -13,6 +13,7 @@ The GitHub token comes from `git credential fill`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -113,16 +114,31 @@ def build_pack(family: str, version: str) -> Path:
     output = STAGE / "runtimes"
     py(str(ROOT / "workers/build.py"), family, "--accept-runtime-license", "--output", str(output))
     folder = output / f"{family}-{version}-{PLATFORM}"
-    archive, catalog = folder / f"{folder.name}.zip", folder / f"{folder.name}.catalog.json"
+    catalog = folder / f"{folder.name}.catalog.json"
+
+    # Oversized archives are split into ordered parts; the reviewed
+    # artifact digest is the SHA256 of their concatenation.
+    def part_order(path: Path) -> int:
+        return (
+            int(path.name.removesuffix(".zip").rsplit(".part", 1)[-1])
+            if ".part" in path.name
+            else 0
+        )
+
+    combined = hashlib.sha256()
+    for part in sorted(folder.glob("*.zip"), key=part_order):
+        with part.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                combined.update(chunk)
     review = folder / "review.json"
     review.write_text(
         json.dumps(
             {
                 "approved": True,
-                "artifact_sha256": release.digest(archive),
+                "artifact_sha256": combined.hexdigest(),
                 "reviewer": "joactr (release owner)",
                 "evidence": [
-                    f"{archive.name}: bundled third-party-notices.json and runtime-manifest.json reviewed"
+                    f"{folder.name} archive: bundled third-party-notices.json and runtime-manifest.json reviewed"
                 ],
             }
         ),

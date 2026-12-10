@@ -171,23 +171,29 @@ def verify_runtime_catalogs(config: dict) -> None:
             key.verify(base64.b64decode(descriptor["signature"], validate=True), canonical)
         except (InvalidSignature, TypeError, KeyError) as error:
             raise RuntimeError(f"Runtime catalog signature failed: {path.name}") from error
-        if len(descriptor.get("files", [])) != 1:
+        files = descriptor.get("files", [])
+        if not files:
             raise RuntimeError("Runtime catalog must identify its actual archive")
-        file = descriptor["files"][0]
-        if Path(file["path"]).name != file["path"]:
-            raise RuntimeError("Runtime archive name escapes its catalog directory")
-        archive = path.parent / file["path"]
-        expected_url = (
-            f"https://github.com/{repository}/releases/download/v{version}/{archive.name}"
-        )
-        actual_digest = release.digest(archive)
+        combined = hashlib.sha256()
+        for file in files:
+            if Path(file["path"]).name != file["path"]:
+                raise RuntimeError("Runtime archive name escapes its catalog directory")
+            archive = path.parent / file["path"]
+            expected_url = (
+                f"https://github.com/{repository}/releases/download/v{version}/{archive.name}"
+            )
+            part_digest = release.digest(archive)
+            if (
+                file.get("url") != expected_url
+                or file.get("bytes") != archive.stat().st_size
+                or file.get("sha256") != part_digest
+            ):
+                raise RuntimeError(f"Runtime archive metadata mismatch: {archive.name}")
+            with archive.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    combined.update(chunk)
+        actual_digest = combined.hexdigest()
         audit = descriptor.get("license_audit") or {}
-        if (
-            file.get("url") != expected_url
-            or file.get("bytes") != archive.stat().st_size
-            or file.get("sha256") != actual_digest
-        ):
-            raise RuntimeError(f"Runtime archive metadata mismatch: {archive.name}")
         if (
             audit.get("approved") is not True
             or audit.get("artifact_sha256") != actual_digest
