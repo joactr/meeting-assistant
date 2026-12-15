@@ -89,6 +89,10 @@ class Download(Value):
     secret_ref: str | None = Field(default=None, min_length=1, max_length=200)
 
 
+class CancelDownload(Value):
+    id: str = Field(min_length=1, max_length=200)
+
+
 class ImportModel(Value):
     template_id: str = Field(min_length=1, max_length=200)
     grant_id: str = Field(min_length=1, max_length=200)
@@ -119,6 +123,7 @@ class SetupModels(Value):
     adapter: str = Field(min_length=1, max_length=100)
     endpoint: str | None = Field(default=None, min_length=1, max_length=2000)
     secret_ref: str | None = Field(default=None, min_length=1, max_length=200)
+    accepted_destination: bool = Field(default=False, strict=True)
 
 
 class StoreSecret(Value):
@@ -135,6 +140,7 @@ COMMAND_MODELS: dict[str, type[Value]] = {
     "inference.cancel": Cancel,
     "catalog.list": Empty,
     "catalog.download": Download,
+    "catalog.cancel_download": CancelDownload,
     "catalog.import_model": ImportModel,
     "catalog.delete": Remove,
     "runtime.prepare": Prepare,

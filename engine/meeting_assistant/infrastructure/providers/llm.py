@@ -6,7 +6,7 @@ import asyncio
 import json
 import random
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Coroutine, Mapping
 from datetime import UTC
 from typing import Any, Literal, TypedDict, Unpack, cast
 from urllib.parse import urlsplit
@@ -110,6 +110,51 @@ def http_error(response: httpx.Response) -> ProviderError:
     )
 
 
+async def await_with_deadline[T](
+    coro: Coroutine[Any, Any, T],
+    *,
+    deadline: float,
+    cancelled: asyncio.Event | None = None,
+) -> T:
+    try:
+        check_deadline(deadline, cancelled)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProviderError(
+                "timeout", "The AI provider took too long to respond.", retryable=True
+            )
+    except BaseException:
+        coro.close()
+        raise
+    task: asyncio.Task[T] = asyncio.create_task(coro)
+    cancel_task = asyncio.create_task(cancelled.wait()) if cancelled is not None else None
+    try:
+        waiters: list[asyncio.Task[Any]] = [task]
+        if cancel_task is not None:
+            waiters.append(cancel_task)
+        done, _ = await asyncio.wait(
+            waiters,
+            timeout=remaining,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if task in done:
+            return task.result()
+        if cancel_task is not None and cancel_task in done:
+            raise ProviderError(
+                "cancelled", "Operation was cancelled; remote processing may continue"
+            )
+        raise ProviderError("timeout", "The AI provider took too long to respond.", retryable=True)
+    finally:
+        if not task.done():
+            task.cancel()
+        if cancel_task is not None and not cancel_task.done():
+            cancel_task.cancel()
+        to_drain: list[asyncio.Task[Any]] = [task]
+        if cancel_task is not None:
+            to_drain.append(cancel_task)
+        await asyncio.gather(*to_drain, return_exceptions=True)
+
+
 async def json_request(
     client: httpx.AsyncClient,
     method: str,
@@ -126,9 +171,14 @@ async def json_request(
     for attempt in range(retries + 1):
         check_deadline(deadline, cancelled)
         try:
-            response = await client.request(
-                method, url, timeout=max(0.1, deadline - time.monotonic()), **kwargs
+            response: httpx.Response = await await_with_deadline(
+                client.request(
+                    method, url, timeout=max(0.1, deadline - time.monotonic()), **kwargs
+                ),
+                deadline=deadline,
+                cancelled=cancelled,
             )
+            check_deadline(deadline, cancelled)
             if response.is_error:
                 raise http_error(response)
             return response.json()
@@ -151,14 +201,49 @@ async def json_request(
         delay = max(error.retry_after or 0, 2**attempt + random.uniform(0, 0.2))
         if time.monotonic() + delay >= deadline:
             raise error
-        await asyncio.sleep(delay)
+        await await_with_deadline(
+            asyncio.sleep(delay),
+            deadline=deadline,
+            cancelled=cancelled,
+        )
     raise ProviderError("network", "Couldn't reach the AI provider.")
 
 
-async def sse(response: httpx.Response) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+async def _aiter_lines_with_deadline(
+    response: httpx.Response,
+    *,
+    deadline: float | None = None,
+    cancelled: asyncio.Event | None = None,
+) -> AsyncIterator[str]:
+    lines = response.aiter_lines()
+
+    async def next_line() -> str:
+        return await lines.__anext__()
+
+    while True:
+        try:
+            if deadline is not None:
+                line = await await_with_deadline(
+                    next_line(),
+                    deadline=deadline,
+                    cancelled=cancelled,
+                )
+            else:
+                line = await lines.__anext__()
+        except StopAsyncIteration:
+            return
+        yield line
+
+
+async def sse(
+    response: httpx.Response,
+    *,
+    deadline: float | None = None,
+    cancelled: asyncio.Event | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
     name = "message"
     data: list[str] = []
-    async for line in response.aiter_lines():
+    async for line in _aiter_lines_with_deadline(response, deadline=deadline, cancelled=cancelled):
         if line.startswith("event:"):
             name = line[6:].strip()
         elif line.startswith("data:"):
@@ -342,20 +427,30 @@ class NativeLLM:
         complete, refusal = False, False
         try:
             check_deadline(request.deadline, cancelled)
-            async with self.client.stream(
+            stream_cm = self.client.stream(
                 "POST",
                 url,
                 json=body,
                 headers=self.headers(),
                 timeout=max(0.1, request.deadline - time.monotonic()),
-            ) as response:
+            )
+            response = await await_with_deadline(
+                stream_cm.__aenter__(),
+                deadline=request.deadline,
+                cancelled=cancelled,
+            )
+            try:
                 if response.is_error:
-                    await response.aread()
+                    await await_with_deadline(
+                        response.aread(),
+                        deadline=request.deadline,
+                        cancelled=cancelled,
+                    )
                     raise http_error(response)
                 if self.connection.adapter == "ollama":
-                    frames = self._ndjson(response)
+                    frames = self._ndjson(response, deadline=request.deadline, cancelled=cancelled)
                 else:
-                    frames = sse(response)
+                    frames = sse(response, deadline=request.deadline, cancelled=cancelled)
                 async for name, frame in frames:
                     check_deadline(request.deadline, cancelled)
                     if "error" in frame or name == "error":
@@ -394,6 +489,8 @@ class NativeLLM:
                         ) from exc
                     yield LLMEvent(type="structured_candidate", data={"result": result})
                 yield LLMEvent(type="complete", data={"text": full_text})
+            finally:
+                await stream_cm.__aexit__(None, None, None)
         except asyncio.CancelledError:
             raise ProviderError(
                 "cancelled", "Stopped. The AI provider may keep working on it."
@@ -409,8 +506,16 @@ class NativeLLM:
                 retryable=True,
             ) from None
 
-    async def _ndjson(self, response: httpx.Response) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        async for line in response.aiter_lines():
+    async def _ndjson(
+        self,
+        response: httpx.Response,
+        *,
+        deadline: float | None = None,
+        cancelled: asyncio.Event | None = None,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        async for line in _aiter_lines_with_deadline(
+            response, deadline=deadline, cancelled=cancelled
+        ):
             if line:
                 try:
                     yield "message", json.loads(line)

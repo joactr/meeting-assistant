@@ -38,7 +38,15 @@ def test_openai_compatible_is_local_only_on_loopback(endpoint: str, expected: st
 def test_endpoint_without_scheme_is_prefixed_and_garbage_is_rejected():
     assert normalize_endpoint("192.168.1.9:8080") == "http://192.168.1.9:8080"
     assert normalize_endpoint("https://api.example.com/v1") == "https://api.example.com/v1"
-    for bad in ("", "http://", ":8080", "host:notaport"):
+    for bad in (
+        "",
+        "http://",
+        ":8080",
+        "host:notaport",
+        "https://user:pass@api.example.com/v1",
+        "https://api.example.com/v1?api_key=secret",
+        "https://api.example.com/v1#frag",
+    ):
         with pytest.raises(AppError) as failure:
             normalize_endpoint(bad)
         assert (failure.value.code, failure.value.status) == ("invalid_endpoint", 422)

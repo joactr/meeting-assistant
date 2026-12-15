@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
@@ -13,6 +14,10 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
+from meeting_assistant.application.inference.policies import (
+    canonical_connection_fields,
+    normalize_legacy_provider_consents,
+)
 from meeting_assistant.application.legacy import import_legacy, legacy_preview
 from meeting_assistant.application.transcripts import active_run, all_items
 from meeting_assistant.domain.errors import require
@@ -329,7 +334,9 @@ def export_meeting(w: Workspace, p: JSONDocument) -> JSONDocument:
     }
 
 
-def backup(w: Workspace, p: JSONDocument) -> JSONDocument:
+def _prepare_backup(
+    w: Workspace, p: JSONDocument, root: Path
+) -> tuple[JSONDocument, list[tuple[str, Path, str | None]]]:
     require(
         not p.get("passphrase_secret_ref")
         or bool(p.get("_native_encryption") and p.get("file_grant")),
@@ -349,16 +356,15 @@ def backup(w: Workspace, p: JSONDocument) -> JSONDocument:
         status=422,
     )
     include_media = bool(p.get("include_media", False))
-    with tempfile.TemporaryDirectory(prefix="ma-backup-", dir=w.root) as temp:
-        root = Path(temp)
-        db = root / "workspace.sqlite3"
-        target = sqlite3.connect(db)
+    db = root / "workspace.sqlite3"
+    target = sqlite3.connect(db)
+    try:
+        target.row_factory = sqlite3.Row
         w.backup_to(target)
-        target.close()
         manifest: JSONDocument = {
             "format": "meeting-assistant-backup",
             "version": 1,
-            "schema_version": w.connection.execute("PRAGMA user_version").fetchone()[0],
+            "schema_version": target.execute("PRAGMA user_version").fetchone()[0],
             "build_id": w.build_id,
             "created_at": now_ms(),
             "files": [],
@@ -371,8 +377,8 @@ def backup(w: Workspace, p: JSONDocument) -> JSONDocument:
                 "temporary audio",
             ],
         }
-        files: list[tuple[str, Path]] = [("workspace.sqlite3", db)]
-        for row in w.connection.execute("SELECT relative_path,sha256 FROM objects").fetchall():
+        files: list[tuple[str, Path, str | None]] = [("workspace.sqlite3", db, None)]
+        for row in target.execute("SELECT relative_path,sha256 FROM objects").fetchall():
             path = (w.root / row["relative_path"]).resolve()
             require(
                 path.is_relative_to(w.root),
@@ -381,9 +387,11 @@ def backup(w: Workspace, p: JSONDocument) -> JSONDocument:
                 status=422,
             )
             if path.is_file():
-                files.append((row["relative_path"], path))
+                files.append((row["relative_path"], path, None))
         if include_media:
-            for media in all_items(w, "media_segments", {"state": "committed"}):
+            for media in target.execute(
+                "SELECT relative_path,sha256 FROM media_segments WHERE state='committed' ORDER BY created_at,id"
+            ).fetchall():
                 path = (w.root / media["relative_path"]).resolve()
                 require(
                     path.is_relative_to(w.root),
@@ -391,63 +399,279 @@ def backup(w: Workspace, p: JSONDocument) -> JSONDocument:
                     "Media path escapes workspace.",
                     status=422,
                 )
+                files.append((media["relative_path"], path, str(media["sha256"])))
+    finally:
+        target.close()
+    return manifest, files
+
+
+def _package_backup(
+    p: JSONDocument,
+    root: Path,
+    manifest: JSONDocument,
+    files: list[tuple[str, Path, str | None]],
+) -> JSONDocument:
+    archive = root / "backup.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as output:
+        for relative, path, expected_media_sha in files:
+            if expected_media_sha is not None:
                 require(
-                    path.is_file(), "media_hash_mismatch", "Retained media is missing.", status=409
+                    path.is_file(),
+                    "media_hash_mismatch",
+                    "Retained media is missing.",
+                    status=409,
                 )
-                with path.open("rb") as stream:
-                    require(
-                        hashlib.file_digest(stream, "sha256").hexdigest() == media["sha256"],
-                        "media_hash_mismatch",
-                        "Retained media changed.",
-                        status=409,
-                    )
-                files.append((media["relative_path"], path))
-        archive = root / "backup.zip"
-        with zipfile.ZipFile(
-            archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
-        ) as output:
-            for relative, path in files:
-                with path.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                manifest["files"].append(
-                    {"path": relative, "bytes": path.stat().st_size, "sha256": digest}
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if expected_media_sha is not None:
+                require(
+                    digest == expected_media_sha,
+                    "media_hash_mismatch",
+                    "Retained media changed.",
+                    status=409,
                 )
-                output.write(path, relative)
-            output.writestr("manifest.json", canonical(manifest))
-        if p.get("_output_path"):
-            output_path = Path(p["_output_path"])
-            output_path.parent.mkdir(exist_ok=True, mode=0o700)
-            shutil.copyfile(archive, output_path)
-            return {
-                "filename": "meeting-assistant-" + str(now_ms()) + ".zip",
-                "manifest": manifest,
-                "staged": True,
-            }
-        require(
-            archive.stat().st_size <= 256 * 1024 * 1024,
-            "backup_memory_limit",
-            "Use native streaming backup for archives larger than 256 MiB.",
-            status=413,
-        )
-        body = archive.read_bytes()
-        if p.get("_passphrase"):
-            from pyrage import passphrase
-
-            body = passphrase.encrypt(body, p["_passphrase"])
-        elif p.get("recipient"):
-            import pyrage
-
-            body = pyrage.encrypt(body, [pyrage.x25519.Recipient.from_str(p["recipient"])])
+            manifest["files"].append(
+                {"path": relative, "bytes": path.stat().st_size, "sha256": digest}
+            )
+            output.write(path, relative)
+        output.writestr("manifest.json", canonical(manifest))
+    if p.get("_output_path"):
+        output_path = Path(p["_output_path"])
+        output_path.parent.mkdir(exist_ok=True, mode=0o700)
+        shutil.copyfile(archive, output_path)
         return {
-            "filename": "meeting-assistant-"
-            + str(now_ms())
-            + "."
-            + ("zip.age" if p.get("recipient") or p.get("_passphrase") else "zip"),
-            "encoding": "base64",
-            "content": base64.b64encode(body).decode(),
+            "filename": "meeting-assistant-" + str(now_ms()) + ".zip",
             "manifest": manifest,
-            "sha256": hashlib.sha256(body).hexdigest(),
+            "staged": True,
         }
+    require(
+        archive.stat().st_size <= 256 * 1024 * 1024,
+        "backup_memory_limit",
+        "Use native streaming backup for archives larger than 256 MiB.",
+        status=413,
+    )
+    body = archive.read_bytes()
+    if p.get("_passphrase"):
+        from pyrage import passphrase
+
+        body = passphrase.encrypt(body, p["_passphrase"])
+    elif p.get("recipient"):
+        import pyrage
+
+        body = pyrage.encrypt(body, [pyrage.x25519.Recipient.from_str(p["recipient"])])
+    return {
+        "filename": "meeting-assistant-"
+        + str(now_ms())
+        + "."
+        + ("zip.age" if p.get("recipient") or p.get("_passphrase") else "zip"),
+        "encoding": "base64",
+        "content": base64.b64encode(body).decode(),
+        "manifest": manifest,
+        "sha256": hashlib.sha256(body).hexdigest(),
+    }
+
+
+def backup(w: Workspace, p: JSONDocument) -> JSONDocument:
+    with tempfile.TemporaryDirectory(prefix="ma-backup-", dir=w.root) as temp:
+        root = Path(temp)
+        manifest, files = _prepare_backup(w, p, root)
+        return _package_backup(p, root, manifest, files)
+
+
+async def backup_async(w: Workspace, p: JSONDocument) -> JSONDocument:
+    with tempfile.TemporaryDirectory(prefix="ma-backup-", dir=w.root) as temp:
+        root = Path(temp)
+        manifest, files = _prepare_backup(w, p, root)
+        return await asyncio.to_thread(_package_backup, p, root, manifest, files)
+
+
+_TRUSTED_COLLECTIONS = (
+    "consents",
+    "provider_connections",
+    "integration_connections",
+    "calendar_connections",
+    "delivery_settings",
+    "github_connections",
+)
+
+
+def _snapshot_outbound_trust(w: Workspace) -> dict[str, dict[str, JSONDocument]]:
+    """Capture pre-restore outbound rows so restoring the user's own backup preserves trust."""
+    return {
+        collection: {item["id"]: item for item in all_items(w, collection)}
+        for collection in _TRUSTED_COLLECTIONS
+    }
+
+
+def _sorted_strings(value: object) -> tuple[str, ...]:
+    if isinstance(value, list):
+        return tuple(sorted(str(x) for x in cast(list[object], value)))
+    return ()
+
+
+def _trust_key(collection: str, item: JSONDocument) -> tuple[object, ...]:
+    if collection == "consents":
+        return (
+            item.get("purpose"),
+            item.get("destination_fingerprint"),
+            _sorted_strings(item.get("data_classes")),
+            item.get("scope"),
+            item.get("revoked_at") is None,
+        )
+    if collection == "provider_connections":
+        endpoint = item.get("endpoint")
+        if isinstance(endpoint, str) and endpoint.strip():
+            try:
+                endpoint = canonical_connection_fields(item)["endpoint"]
+            except Exception:
+                pass
+        return (
+            item.get("adapter_id"),
+            endpoint,
+            item.get("region"),
+            item.get("auth_kind"),
+            item.get("secret_ref"),
+            item.get("declared_execution"),
+        )
+    if collection == "integration_connections":
+        return (
+            item.get("kind"),
+            item.get("endpoint"),
+            canonical(item.get("vault_refs") or {}),
+            _sorted_strings(item.get("scopes")),
+        )
+    if collection == "calendar_connections":
+        return (
+            item.get("provider"),
+            item.get("client_id"),
+            item.get("secret_ref"),
+            canonical(item.get("secret_refs") or {}),
+        )
+    if collection == "delivery_settings":
+        return (
+            item.get("transport"),
+            item.get("destination"),
+            _sorted_strings(item.get("recipients")),
+            item.get("secret_ref"),
+            item.get("project_id"),
+            item.get("meeting_id"),
+        )
+    if collection == "github_connections":
+        return (
+            item.get("provider"),
+            item.get("api_origin"),
+            item.get("client_id"),
+            item.get("secret_ref"),
+            _sorted_strings(item.get("repositories")),
+            item.get("credential_kind"),
+        )
+    return ()
+
+
+def _is_trusted_row(
+    collection: str, item: JSONDocument, prior: dict[str, dict[str, JSONDocument]]
+) -> bool:
+    existing = prior.get(collection, {}).get(item["id"])
+    if existing is None:
+        return False
+    return _trust_key(collection, existing) == _trust_key(collection, item)
+
+
+def _sanitize_restored_outbound_trust(
+    w: Workspace, prior: dict[str, dict[str, JSONDocument]]
+) -> JSONDocument:
+    """Sanitize only untrusted (new or destination-modified) restored consents and connections."""
+    revoked_at = now_ms()
+    revoked_consents = 0
+    for item in all_items(w, "consents"):
+        if item.get("revoked_at") is None and not _is_trusted_row("consents", item, prior):
+            w.put(
+                "consents",
+                item["id"],
+                {"revoked_at": revoked_at, "revoked_reason": "restored_untrusted"},
+                expected_revision=item["revision"],
+            )
+            revoked_consents += 1
+    disabled_providers = 0
+    for item in all_items(w, "provider_connections"):
+        if item.get("declared_execution") != "local" and not _is_trusted_row(
+            "provider_connections", item, prior
+        ):
+            w.put(
+                "provider_connections",
+                item["id"],
+                {
+                    "consent_revision": 0,
+                    "enabled": False,
+                    "secret_ref": None,
+                },
+                expected_revision=item["revision"],
+            )
+            disabled_providers += 1
+    disabled_integrations = 0
+    for item in all_items(w, "integration_connections"):
+        if not _is_trusted_row("integration_connections", item, prior):
+            w.put(
+                "integration_connections",
+                item["id"],
+                {
+                    "state": "disconnected",
+                    "consent_revision": 0,
+                    "vault_refs": {},
+                },
+                expected_revision=item["revision"],
+            )
+            disabled_integrations += 1
+    disabled_calendars = 0
+    for item in all_items(w, "calendar_connections"):
+        if item.get("provider") != "manual" and not _is_trusted_row(
+            "calendar_connections", item, prior
+        ):
+            w.put(
+                "calendar_connections",
+                item["id"],
+                {"state": "disconnected", "enabled": False, "secret_ref": None},
+                expected_revision=item["revision"],
+            )
+            disabled_calendars += 1
+    disabled_delivery = 0
+    for item in all_items(w, "delivery_settings"):
+        if item.get("transport") != "local" and not _is_trusted_row(
+            "delivery_settings", item, prior
+        ):
+            w.put(
+                "delivery_settings",
+                item["id"],
+                {"enabled": False, "secret_ref": None},
+                expected_revision=item["revision"],
+            )
+            disabled_delivery += 1
+    disabled_github = 0
+    for item in all_items(w, "github_connections"):
+        if not _is_trusted_row("github_connections", item, prior):
+            w.put(
+                "github_connections",
+                item["id"],
+                {"enabled": False, "secret_ref": None},
+                expected_revision=item["revision"],
+            )
+            disabled_github += 1
+    return {
+        "revoked_consents": revoked_consents,
+        "disabled_provider_connections": disabled_providers,
+        "disabled_integration_connections": disabled_integrations,
+        "disabled_calendar_connections": disabled_calendars,
+        "disabled_delivery_settings": disabled_delivery,
+        "disabled_github_connections": disabled_github,
+        "outbound_review_required": bool(
+            revoked_consents
+            or disabled_providers
+            or disabled_integrations
+            or disabled_calendars
+            or disabled_delivery
+            or disabled_github
+        ),
+    }
 
 
 def validate_restore(archive: Path, destination: Path) -> JSONDocument:
@@ -560,7 +784,10 @@ def validate_restore(archive: Path, destination: Path) -> JSONDocument:
             )
         db = sqlite3.connect(destination / "workspace.sqlite3")
         try:
-            from meeting_assistant.infrastructure.sqlite.store import CURRENT_SCHEMA_VERSION
+            from meeting_assistant.infrastructure.sqlite.store import (
+                CURRENT_SCHEMA_VERSION,
+                validate_database_schema,
+            )
 
             version = db.execute("PRAGMA user_version").fetchone()[0]
             require(
@@ -582,6 +809,7 @@ def validate_restore(archive: Path, destination: Path) -> JSONDocument:
                 "Restored database failed ownership checks.",
                 status=422,
             )
+            validate_database_schema(db)
         finally:
             db.close()
         return {
@@ -633,7 +861,7 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
             relative = "staging/" + new_id() + ".backup"
             staged = w.root / relative
             try:
-                result = backup(w, {**p, "_output_path": str(staged)})
+                result = await backup_async(w, {**p, "_output_path": str(staged)})
                 saved = await w.native(
                     "file.write",
                     {
@@ -650,7 +878,9 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
             relative = "staging/" + new_id() + ".backup"
             staged = w.root / relative
             try:
-                result = backup(w, {**p, "_native_encryption": True, "_output_path": str(staged)})
+                result = await backup_async(
+                    w, {**p, "_native_encryption": True, "_output_path": str(staged)}
+                )
                 encrypted = await w.native(
                     "backup.encrypt",
                     {
@@ -668,7 +898,7 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
                 }
             finally:
                 staged.unlink(missing_ok=True)
-        result = backup(w, p)
+        result = await backup_async(w, p)
         if p.get("file_grant"):
             relative = "staging/" + new_id() + ".backup"
             staged = w.root / relative
@@ -726,34 +956,60 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
         return import_legacy(w, await resolve(p, "legacy_import"), p)
 
     async def restore(p: JSONDocument) -> JSONDocument:
-        require(
-            not w.active_meetings(),
-            "restore_capture_active",
-            "Stop and preserve capture before restoring.",
-        )
-        require(
-            not w.list("jobs", {"status": "running"}),
-            "restore_jobs_active",
-            "Wait for running jobs before switching workspace.",
-        )
-        staged_archive = None
-        if p.get("passphrase_secret_ref"):
-            relative = "staging/" + new_id() + ".backup"
-            staged_archive = w.root / relative
-            staged_archive.parent.mkdir(exist_ok=True, mode=0o700)
-            await w.native(
-                "backup.decrypt",
-                {
-                    "input_grant": p.get("grant_id", p.get("file_grant")),
-                    "output_relative_path": relative,
-                    "passphrase_secret_ref": p["passphrase_secret_ref"],
-                },
+        validate_only = bool(p.get("validate_only"))
+        reservation_id: str | None = None
+        if not validate_only:
+            require(
+                w.maintenance_reservation is None,
+                "maintenance_active",
+                "Another workspace maintenance operation is already in progress.",
+                status=409,
             )
-            path = staged_archive
+            require(
+                not w.active_meetings(),
+                "restore_capture_active",
+                "Stop and preserve capture before restoring.",
+            )
+            require(
+                not w.list("jobs", {"status": "running"}),
+                "restore_jobs_active",
+                "Wait for running jobs before switching workspace.",
+            )
+            reservation_id = new_id()
+            w.maintenance_reservation = {
+                "reservation_id": reservation_id,
+                "operation": "backup.restore",
+                "started_at": now_ms(),
+            }
         else:
-            path = await resolve(p, "restore")
-        destination = w.root.parent / ("restored-" + new_id())
+            require(
+                not w.active_meetings(),
+                "restore_capture_active",
+                "Stop and preserve capture before restoring.",
+            )
+            require(
+                not w.list("jobs", {"status": "running"}),
+                "restore_jobs_active",
+                "Wait for running jobs before switching workspace.",
+            )
+        staged_archive = None
         try:
+            if p.get("passphrase_secret_ref"):
+                relative = "staging/" + new_id() + ".backup"
+                staged_archive = w.root / relative
+                staged_archive.parent.mkdir(exist_ok=True, mode=0o700)
+                await w.native(
+                    "backup.decrypt",
+                    {
+                        "input_grant": p.get("grant_id", p.get("file_grant")),
+                        "output_relative_path": relative,
+                        "passphrase_secret_ref": p["passphrase_secret_ref"],
+                    },
+                )
+                path = staged_archive
+            else:
+                path = await resolve(p, "restore")
+            destination = w.root.parent / ("restored-" + new_id())
             if p.get("_passphrase"):
                 from pyrage import passphrase
 
@@ -763,14 +1019,27 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
                     "Use native streaming restore for encrypted archives larger than 256 MiB.",
                     status=413,
                 )
-                decrypted = passphrase.decrypt(path.read_bytes(), p["_passphrase"])
+                decrypted = await asyncio.to_thread(
+                    passphrase.decrypt, path.read_bytes(), p["_passphrase"]
+                )
                 staged_archive = w.root / "staging" / (new_id() + ".backup")
                 staged_archive.parent.mkdir(exist_ok=True, mode=0o700)
                 staged_archive.write_bytes(decrypted)
                 path = staged_archive
-            result = validate_restore(path, destination)
-            if p.get("validate_only"):
+            result = await asyncio.to_thread(validate_restore, path, destination)
+            if validate_only:
                 return result
+            require(
+                not w.active_meetings(),
+                "restore_capture_active",
+                "Stop and preserve capture before restoring.",
+            )
+            require(
+                not w.list("jobs", {"status": "running"}),
+                "restore_jobs_active",
+                "Wait for running jobs before switching workspace.",
+            )
+            prior_trust = _snapshot_outbound_trust(w)
             rollback = w.activate_restored(destination)
             with w.transaction():
                 w.run_id = new_id()
@@ -789,16 +1058,28 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
                 w.interrupt_live_meetings(
                     "This meeting was recording when the backup was made. Everything transcribed before then is kept."
                 )
-                w.emit("workspace.restored", {"rollback_retained": True})
+                normalize_legacy_provider_consents(w)
+                trust_reset = _sanitize_restored_outbound_trust(w, prior_trust)
+                w.emit(
+                    "workspace.restored",
+                    {"rollback_retained": True, **trust_reset},
+                )
             return {
                 **result,
                 "activated": True,
                 "activation_required": False,
                 "rollback_workspace": str(rollback),
+                **trust_reset,
             }
         finally:
             if staged_archive:
                 staged_archive.unlink(missing_ok=True)
+            if (
+                reservation_id is not None
+                and w.maintenance_reservation is not None
+                and w.maintenance_reservation.get("reservation_id") == reservation_id
+            ):
+                w.maintenance_reservation = None
 
     r["legacy.preview"] = preview
     r["legacy.import"] = legacy
@@ -818,7 +1099,9 @@ def register_import_export(w: Workspace, r: CommandRegistry) -> None:
                 expected_revision=p.get("expected_revision"),
             )
             job = w.queue_job(
-                "purge_media", {"paths": [media["relative_path"]]}, meeting_id=media["meeting_id"]
+                "purge_media",
+                {"paths": [media["relative_path"]], "media_ids": [media["id"]]},
+                meeting_id=media["meeting_id"],
             )
             return {"item": result, "job": job}
 

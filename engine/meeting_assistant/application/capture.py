@@ -78,7 +78,13 @@ class AudioPipeline:
         self.buffers.clear()
         self.total_bytes.clear()
 
-    async def drain(self, meeting_id: str, boundaries: dict[str, Any] | None = None) -> None:
+    async def drain(
+        self,
+        meeting_id: str,
+        boundaries: dict[str, Any] | None = None,
+        *,
+        epoch: int | None = None,
+    ) -> None:
         """Wait for native boundaries and in-flight ASR. A boundary that never arrives becomes a
         recorded gap: pause/stop must still transition, otherwise native and engine disagree."""
         missing: list[int] = []
@@ -89,14 +95,16 @@ class AudioPipeline:
                     int(index)
                     for index, sequence in boundaries.items()
                     if not any(
-                        key[1] == int(index) and seen >= int(sequence)
+                        key[1] == int(index)
+                        and (epoch is None or key[0] == epoch)
+                        and seen >= int(sequence)
                         for key, seen in self.last_sequences.items()
                     )
                 ]
                 if not missing or asyncio.get_running_loop().time() >= deadline:
                     break
                 await asyncio.sleep(0.01)
-        if self.tasks:
+        while self.tasks:
             # Failed ASR tasks already recorded their own gaps.
             await asyncio.gather(*list(self.tasks), return_exceptions=True)
         if self.diarization_task:
@@ -106,7 +114,7 @@ class AudioPipeline:
                 last = [
                     q[-1].monotonic_ns
                     for k, q in self.buffers.items()
-                    if k[1] == source["source_index"] and q
+                    if k[1] == source["source_index"] and (epoch is None or k[0] == epoch) and q
                 ]
                 self.record_gap(source, "drain_incomplete", last[0] // 1_000_000 if last else 0, {})
 
@@ -278,6 +286,8 @@ class AudioPipeline:
                 "active",
                 "paused",
                 "starting",
+                "stopping",
+                "pausing",
             ):
                 return source
         return None

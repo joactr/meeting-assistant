@@ -201,6 +201,7 @@ class CalendarService:
 
     async def disconnect(self, payload: dict[str, Any]) -> dict[str, Any]:
         item = existing(self.workspace, "calendar_connections", required(payload, "id"))
+        secret_ref = item.get("secret_ref")
         updated = self.workspace.put(
             "calendar_connections",
             item["id"],
@@ -211,11 +212,20 @@ class CalendarService:
             await native(
                 self.workspace,
                 "oauth.revoke",
-                {"secret_ref": item["secret_ref"], "provider": item["provider"]},
+                {"secret_ref": secret_ref, "provider": item["provider"]},
             )
-            if item.get("secret_ref")
+            if secret_ref
             else None
         )
+        if secret_ref:
+            updated = self.workspace.put(
+                "calendar_connections",
+                item["id"],
+                {**updated, "secret_ref": None},
+                expected_revision=updated["revision"],
+            )
+            if secret_ref.startswith("credential:"):
+                await self.workspace.delete_secret(secret_ref)
         return {
             "item": {key: value for key, value in updated.items() if key != "secret_ref"},
             "revocation": revocation,
@@ -407,13 +417,75 @@ class CalendarService:
             )
         return data.get("@odata.nextLink"), None
 
+    def _series_meetings(self, series_id: str | None) -> list[dict[str, Any]]:
+        if not series_id:
+            return []
+        matching = [
+            meeting
+            for meeting in all_items(self.workspace, "meetings")
+            if meeting.get("calendar_series_id") == series_id
+        ]
+        matching.sort(
+            key=lambda meeting: (
+                meeting.get("started_at") or meeting.get("created_at") or 0,
+                meeting["id"],
+            ),
+            reverse=True,
+        )
+        return [
+            {
+                "id": meeting["id"],
+                "title": meeting.get("title", ""),
+                "state": meeting.get("state", "draft"),
+                "started_at": meeting.get("started_at"),
+                "created_at": meeting.get("created_at"),
+            }
+            for meeting in matching
+        ]
+
     def events(self, payload: dict[str, Any]) -> dict[str, Any]:
         items = all_items(
             self.workspace,
             "calendar_events",
             {"connection_id": payload["connection_id"]} if payload.get("connection_id") else None,
         )
-        return {"items": sorted(items, key=lambda item: (item.get("start") or "", item["id"]))}
+        if payload.get("upcoming"):
+            now = datetime.fromtimestamp(self.workspace.now_ms() / 1000, UTC)
+            filtered: list[dict[str, Any]] = []
+            for event in items:
+                if event.get("cancelled") or event.get("canceled"):
+                    continue
+                end_raw = event.get("end")
+                start_raw = event.get("start")
+                if end_raw:
+                    if instant(end_raw) <= now:
+                        continue
+                elif start_raw:
+                    if instant(start_raw) < now:
+                        continue
+                else:
+                    continue
+                filtered.append(event)
+            items = filtered
+        series_cache: dict[str, list[dict[str, Any]]] = {}
+        enriched: list[dict[str, Any]] = []
+        for event in sorted(items, key=lambda item: (item.get("start") or "", item["id"])):
+            series_id = event.get("series_id")
+            if series_id:
+                prior = series_cache.get(series_id)
+                if prior is None:
+                    prior = self._series_meetings(series_id)
+                    series_cache[series_id] = prior
+            else:
+                prior = []
+            enriched.append(
+                {
+                    **event,
+                    "prior_meeting_ids": [meeting["id"] for meeting in prior],
+                    "prior_meetings": prior,
+                }
+            )
+        return {"items": enriched}
 
     def manual_save(self, payload: dict[str, Any]) -> dict[str, Any]:
         identity = payload.get("id") or self.workspace.new_id()
@@ -475,11 +547,7 @@ class CalendarService:
         project_id = (mapping.get(series_id) if series_id is not None else None) or (
             mapping.get(calendar_id) if calendar_id is not None else None
         )
-        prior = [
-            meeting
-            for meeting in all_items(self.workspace, "meetings")
-            if event.get("series_id") and meeting.get("calendar_series_id") == event["series_id"]
-        ]
+        prior = self._series_meetings(series_id)
         return {
             "draft": {
                 "title": event["title"],
@@ -490,6 +558,7 @@ class CalendarService:
                 "state": "draft",
             },
             "prior_meeting_ids": [meeting["id"] for meeting in prior],
+            "prior_meetings": prior,
             "requires_explicit_start": True,
         }
 

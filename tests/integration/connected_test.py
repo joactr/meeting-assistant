@@ -923,3 +923,89 @@ async def test_deleting_meeting_removes_digests_built_from_it(workspace):
         "SELECT COUNT(*) FROM document_history WHERE entity_id=?", (run["id"],)
     ).fetchone()[0]
     assert history == 0
+
+
+@pytest.mark.asyncio
+async def test_github_and_calendar_disconnect_preserve_secret_ref_for_retry(workspace):
+    gh_ref = "oauth:00000000-0000-4000-8000-000000000011"
+    cal_ref = "oauth:00000000-0000-4000-8000-000000000022"
+    gh = workspace.dispatch(
+        "github.connection.save",
+        {
+            "secret_ref": gh_ref,
+            "repositories": ["example/project"],
+            "credential_kind": "pat",
+        },
+    )["item"]
+    cal = workspace.dispatch(
+        "calendar.connection.save",
+        {
+            "provider": "google",
+            "client_id": "client-1",
+            "secret_ref": cal_ref,
+            "calendar_ids": ["primary"],
+        },
+    )["item"]
+
+    calls: list[tuple[str, dict[str, object]]] = []
+    fail_once = {"github": True, "google": True}
+
+    class FlakyRevokeVault:
+        async def request(self, operation, payload):
+            calls.append((operation, dict(payload)))
+            assert operation == "oauth.revoke"
+            assert isinstance(payload.get("secret_ref"), str) and payload["secret_ref"]
+            provider = str(payload["provider"])
+            if fail_once[provider]:
+                fail_once[provider] = False
+                raise AppError("vault_error", "Transient vault.delete failure", status=503)
+            return {"revoked": True}
+
+    workspace.native_gateway = FlakyRevokeVault()
+
+    # First GitHub disconnect fails during native revocation: disabled, but secret_ref preserved.
+    with pytest.raises(AppError, match="Transient vault.delete failure"):
+        await workspace.adispatch(
+            "github.connection.disconnect",
+            {"id": gh["id"], "expected_revision": gh["revision"]},
+        )
+    gh_mid = workspace.require_item("github_connections", gh["id"])
+    assert gh_mid["enabled"] is False
+    assert gh_mid["secret_ref"] == gh_ref
+
+    # Retry GitHub disconnect succeeds and clears secret_ref.
+    gh_done = await workspace.adispatch(
+        "github.connection.disconnect",
+        {"id": gh["id"], "expected_revision": gh_mid["revision"]},
+    )
+    assert gh_done["revocation"] == {"revoked": True}
+    gh_final = workspace.require_item("github_connections", gh["id"])
+    assert gh_final["enabled"] is False
+    assert gh_final["secret_ref"] is None
+
+    # First calendar disconnect fails during native revocation: disabled, but secret_ref preserved.
+    with pytest.raises(AppError, match="Transient vault.delete failure"):
+        await workspace.adispatch(
+            "calendar.connection.disconnect",
+            {"id": cal["id"], "expected_revision": cal["revision"]},
+        )
+    cal_mid = workspace.require_item("calendar_connections", cal["id"])
+    assert cal_mid["enabled"] is False
+    assert cal_mid["secret_ref"] == cal_ref
+
+    # Retry calendar disconnect succeeds and clears secret_ref.
+    cal_done = await workspace.adispatch(
+        "calendar.connection.disconnect",
+        {"id": cal["id"], "expected_revision": cal_mid["revision"]},
+    )
+    assert cal_done["revocation"] == {"revoked": True}
+    cal_final = workspace.require_item("calendar_connections", cal["id"])
+    assert cal_final["enabled"] is False
+    assert cal_final["secret_ref"] is None
+
+    assert calls == [
+        ("oauth.revoke", {"secret_ref": gh_ref, "provider": "github"}),
+        ("oauth.revoke", {"secret_ref": gh_ref, "provider": "github"}),
+        ("oauth.revoke", {"secret_ref": cal_ref, "provider": "google"}),
+        ("oauth.revoke", {"secret_ref": cal_ref, "provider": "google"}),
+    ]

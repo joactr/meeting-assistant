@@ -39,6 +39,7 @@ class WorkerClient:
         self.shutdown_grace = shutdown_grace
         self.process: asyncio.subprocess.Process | None = None
         self.lock = asyncio.Lock()
+        self.session_lock = asyncio.Lock()
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._reader: asyncio.Task[None] | None = None
         self._buffers: dict[str, SharedMemory] = {}
@@ -211,19 +212,17 @@ class WorkerClient:
                 waiters: list[asyncio.Future[dict[str, Any]] | asyncio.Task[bool]] = [future]
                 if cancellation is not None:
                     waiters.append(cancellation)
-                done, _ = await asyncio.wait(
-                    waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-                )
+                try:
+                    done, _ = await asyncio.wait(
+                        waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                    )
+                except asyncio.CancelledError:
+                    if not future.done():
+                        await self._cancel_active(request_id, future)
+                    raise
                 if future in done:
                     return future.result()
-                _, cancel_ack = await self._send("cancel", {"operation_id": request_id})
-                try:
-                    await asyncio.wait_for(
-                        asyncio.gather(asyncio.shield(future), cancel_ack), self.shutdown_grace
-                    )
-                except (TimeoutError, ProviderError) as exc:
-                    if not (isinstance(exc, ProviderError) and exc.code == "cancelled"):
-                        await self.terminate()
+                await self._cancel_active(request_id, future)
                 raise ProviderError(
                     "cancelled" if cancellation in done else "timeout",
                     "Worker operation cancelled"
@@ -236,6 +235,19 @@ class WorkerClient:
                     cancellation.cancel()
                 self._pending.pop(request_id, None)
                 self.last_used = time.monotonic()
+
+    async def _cancel_active(self, request_id: str, future: asyncio.Future[dict[str, Any]]) -> None:
+        try:
+            _, cancel_ack = await asyncio.shield(self._send("cancel", {"operation_id": request_id}))
+            await asyncio.shield(
+                asyncio.wait_for(
+                    asyncio.gather(asyncio.shield(future), cancel_ack), self.shutdown_grace
+                )
+            )
+        except (TimeoutError, ProviderError, OSError, asyncio.CancelledError) as exc:
+            if not (isinstance(exc, ProviderError) and exc.code == "cancelled"):
+                with suppress(Exception, asyncio.CancelledError):
+                    await asyncio.shield(self.terminate())
 
     @asynccontextmanager
     async def pcm(self, pcm_float32: bytes, sample_rate: int) -> AsyncGenerator[dict[str, Any]]:
@@ -254,9 +266,10 @@ class WorkerClient:
                 "sample_rate": sample_rate,
             }
         finally:
-            self._buffers.pop(memory.name, None)
-            memory.close()
-            memory.unlink()
+            owned = self._buffers.pop(memory.name, None)
+            if owned is not None:
+                owned.close()
+                owned.unlink()
 
     async def terminate(self) -> None:
         for future in self._pending.values():
@@ -274,10 +287,11 @@ class WorkerClient:
             self._reader.cancel()
             with suppress(asyncio.CancelledError):
                 await self._reader
-        for memory in list(self._buffers.values()):
-            memory.close()
-            memory.unlink()
-        self._buffers.clear()
+        for name in list(self._buffers):
+            owned = self._buffers.pop(name, None)
+            if owned is not None:
+                owned.close()
+                owned.unlink()
 
     async def close(self) -> None:
         try:

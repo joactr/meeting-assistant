@@ -18,7 +18,7 @@ from meeting_assistant.domain.model import canonical, fingerprint, new_id, now_m
 from meeting_assistant.domain.ports import JSONDocument
 
 T = TypeVar("T")
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 10
 ALIASES = {
     "vocabulary": "vocabulary_terms",
     "moments": "important_moments",
@@ -34,6 +34,7 @@ DOCUMENTS = frozenset(
         "human_notes",
         "minutes_candidates",
         "minutes_approved",
+        "minutes_versions",
         "digest_inbox",
         "delivery_settings",
         "delivery_operations",
@@ -85,6 +86,72 @@ def reject_secrets(value: object) -> None:
             reject_secrets(child)
 
 
+def _migrations_dir() -> Path:
+    return (
+        Path(cast(str, vars(sys)["_MEIPASS"])) / "meeting_assistant" / "migrations"
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parents[3] / "migrations"
+    )
+
+
+def _normalize_sql(sql: str | None) -> str:
+    if sql is None:
+        return ""
+    return " ".join(sql.split())
+
+
+def _schema_signature(connection: sqlite3.Connection) -> set[tuple[str, str, str]]:
+    rows = connection.execute(
+        "SELECT type, name, sql FROM sqlite_master "
+        "WHERE name NOT LIKE 'sqlite_%' "
+        "AND name NOT LIKE 'search_fts_%' "
+        "AND name NOT LIKE 'search_doc_fts_%' "
+        "AND type IN ('table', 'index', 'trigger', 'view')"
+    ).fetchall()
+    return {(str(row[0]), str(row[1]), _normalize_sql(row[2])) for row in rows}
+
+
+def expected_schema(version: int) -> set[tuple[str, str, str]]:
+    """Build the expected sqlite_master signature for a given schema user_version."""
+    reference = sqlite3.connect(":memory:", isolation_level=None)
+    try:
+        reference.execute("PRAGMA foreign_keys=ON")
+        for migration in sorted(_migrations_dir().glob("*.sql")):
+            number = int(migration.name.split("_")[0])
+            if number <= version:
+                reference.executescript(
+                    "BEGIN IMMEDIATE;\n" + migration.read_text(encoding="utf-8") + "\nCOMMIT;"
+                )
+        return _schema_signature(reference)
+    finally:
+        reference.close()
+
+
+def validate_database_schema(connection: sqlite3.Connection) -> None:
+    """Reject databases whose schema differs from the expected migrations for their user_version."""
+    version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+    require(
+        1 <= version <= CURRENT_SCHEMA_VERSION,
+        "unsupported_backup_schema",
+        "Backup schema is mismatched or requires a newer engine.",
+        status=422,
+    )
+    actual = _schema_signature(connection)
+    expected = expected_schema(version)
+    extra = sorted(actual - expected)
+    missing = sorted(expected - actual)
+    require(
+        not extra and not missing,
+        "untrusted_backup_schema",
+        "Restored database schema does not match the expected application schema.",
+        status=422,
+        details={
+            "unexpected": [{"type": t, "name": n} for t, n, _ in extra[:20]],
+            "missing": [{"type": t, "name": n} for t, n, _ in missing[:20]],
+        },
+    )
+
+
 class Store:
     def __init__(self, database_path: str | Path, build_id: str) -> None:
         self.path = Path(database_path).resolve()
@@ -112,43 +179,9 @@ class Store:
             raise AppError(
                 "workspace_locked", "Another engine owns this workspace.", status=409
             ) from exc
-        self.connection = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
-        self.connection.row_factory = sqlite3.Row
-        self.connection.execute("PRAGMA foreign_keys=ON")
-        self.connection.execute("PRAGMA journal_mode=WAL")
-        # WAL + NORMAL cannot corrupt the file; a power cut may lose the last commits only.
-        self.connection.execute("PRAGMA synchronous=NORMAL")
-        self.connection.execute("PRAGMA busy_timeout=5000")
         self._mutex = threading.RLock()
         self._depth = 0
-        version = self.connection.execute("PRAGMA user_version").fetchone()[0]
-        require(
-            version <= CURRENT_SCHEMA_VERSION,
-            "newer_workspace_schema",
-            "This workspace was created by a newer engine. Downgrading it is not supported.",
-            status=409,
-        )
-        migrations = (
-            Path(cast(str, vars(sys)["_MEIPASS"])) / "meeting_assistant" / "migrations"
-            if getattr(sys, "frozen", False)
-            else Path(__file__).resolve().parents[3] / "migrations"
-        )
-        for migration in sorted(migrations.glob("*.sql")):
-            if int(migration.name.split("_")[0]) > version:
-                self.connection.executescript(
-                    "BEGIN IMMEDIATE;\n" + migration.read_text(encoding="utf-8") + "\nCOMMIT;"
-                )
-        self.columns = {
-            row[0]: {col[1] for col in self.connection.execute(f'PRAGMA table_info("{row[0]}")')}
-            for row in self.connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            ).fetchall()
-        }
-        self.tables = frozenset(
-            name
-            for name, columns in self.columns.items()
-            if {"id", "revision", "created_at", "updated_at", "extensions_json"} <= columns
-        )
+        self._open_connection(run_migrations=True)
         if self.get("workspace", "workspace") is None:
             self.put(
                 "workspace",
@@ -195,6 +228,51 @@ class Store:
                 )
         with contextlib.suppress(OSError):
             self.path.chmod(0o600)
+        self.ensure_workspace_epoch()
+
+    def _open_connection(self, *, run_migrations: bool = True) -> None:
+        connection = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA journal_mode=WAL")
+            # WAL + NORMAL cannot corrupt the file; a power cut may lose the last commits only.
+            connection.execute("PRAGMA synchronous=NORMAL")
+            connection.execute("PRAGMA busy_timeout=5000")
+            if run_migrations:
+                version = connection.execute("PRAGMA user_version").fetchone()[0]
+                require(
+                    version <= CURRENT_SCHEMA_VERSION,
+                    "newer_workspace_schema",
+                    "This workspace was created by a newer engine. Downgrading it is not supported.",
+                    status=409,
+                )
+                for migration in sorted(_migrations_dir().glob("*.sql")):
+                    if int(migration.name.split("_")[0]) > version:
+                        connection.executescript(
+                            "BEGIN IMMEDIATE;\n"
+                            + migration.read_text(encoding="utf-8")
+                            + "\nCOMMIT;"
+                        )
+            self.connection = connection
+            self._refresh_schema_metadata()
+        except BaseException:
+            with contextlib.suppress(Exception):
+                connection.close()
+            raise
+
+    def _refresh_schema_metadata(self) -> None:
+        self.columns = {
+            row[0]: {col[1] for col in self.connection.execute(f'PRAGMA table_info("{row[0]}")')}
+            for row in self.connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+        }
+        self.tables = frozenset(
+            name
+            for name, columns in self.columns.items()
+            if {"id", "revision", "created_at", "updated_at", "extensions_json"} <= columns
+        )
 
     @contextlib.contextmanager
     def transaction(self) -> Generator[None]:
@@ -253,18 +331,19 @@ class Store:
                     "SELECT * FROM workflow_documents WHERE collection=? AND id=?",
                     (table, entity_id),
                 ).fetchone()
-                if row is None:
-                    return None
-                result: JSONDocument = json.loads(row["payload_json"])
-                result.update(
-                    {key: row[key] for key in ("id", "revision", "created_at", "updated_at")}
-                )
-                return result
+                return self._decode_document(row)
             return self.decode(
                 self.connection.execute(
                     f'SELECT * FROM "{table}" WHERE id=?', (entity_id,)
                 ).fetchone()
             )
+
+    def _decode_document(self, row: sqlite3.Row | None) -> JSONDocument | None:
+        if row is None:
+            return None
+        result: JSONDocument = json.loads(row["payload_json"])
+        result.update({key: row[key] for key in ("id", "revision", "created_at", "updated_at")})
+        return result
 
     def list(
         self,
@@ -284,16 +363,48 @@ class Store:
         filters = filters or {}
         with self._mutex:
             if table in DOCUMENTS:
-                rows = self.connection.execute(
-                    "SELECT id FROM workflow_documents WHERE collection=? ORDER BY created_at,id",
-                    (table,),
-                ).fetchall()
-                items = [self.get(collection, row["id"]) for row in rows]
-                return [
+                doc_columns = frozenset(
+                    {
+                        "id",
+                        "meeting_id",
+                        "project_id",
+                        "state",
+                        "status",
+                        "revision",
+                        "created_at",
+                        "updated_at",
+                    }
+                )
+                doc_clauses: list[str] = ["collection=?"]
+                doc_params: list[object] = [table]
+                doc_extra: JSONDocument = {}
+                for key, value in filters.items():
+                    if key in doc_columns:
+                        doc_clauses.append(f'"{key}" IS ?')
+                        doc_params.append(value)
+                    else:
+                        doc_extra[key] = value
+                doc_sql = (
+                    "SELECT id,revision,created_at,updated_at,payload_json FROM workflow_documents"
+                    + " WHERE "
+                    + " AND ".join(doc_clauses)
+                    + " ORDER BY created_at,id"
+                )
+                if not doc_extra:
+                    doc_sql += " LIMIT ? OFFSET ?"
+                    doc_params += [limit, offset]
+                doc_items = [
                     item
-                    for item in items
-                    if item is not None and all(item.get(k) == v for k, v in filters.items())
-                ][offset : offset + limit]
+                    for row in self.connection.execute(doc_sql, doc_params).fetchall()
+                    if (item := self._decode_document(row)) is not None
+                ]
+                if doc_extra:
+                    doc_items = [
+                        item
+                        for item in doc_items
+                        if all(item.get(k) == v for k, v in doc_extra.items())
+                    ][offset : offset + limit]
+                return doc_items
             clauses: list[str] = []
             params: list[object] = []
             extra_filters: JSONDocument = {}
@@ -397,12 +508,25 @@ class Store:
             require(meeting is not None, "not_found", "Notes meeting does not exist.", status=404)
             assert meeting is not None
             note_revision = meeting["note_revision"] + 1
+            blocks = item.get("blocks", [])
+            existing_notes: dict[str, JSONDocument] = {}
+            for block in blocks:
+                bid = block["id"]
+                existing = self.get("notes", bid)
+                if existing is not None:
+                    require(
+                        existing.get("meeting_id") == mid,
+                        "note_ownership_conflict",
+                        "Note block ID belongs to another meeting.",
+                        status=409,
+                    )
+                    existing_notes[bid] = existing
             keep: set[str] = set()
-            for ordinal, block in enumerate(item.get("blocks", [])):
+            for ordinal, block in enumerate(blocks):
                 bid = block["id"]
                 keep.add(bid)
                 anchor: JSONDocument = block.get("anchor") or {}
-                existing = self.get("notes", bid)
+                existing = existing_notes.get(bid)
                 note = self.put(
                     "notes",
                     bid,
@@ -431,9 +555,13 @@ class Store:
                         "actor": "user",
                     },
                 )
-            for previous in self.list("notes", {"meeting_id": mid}):
-                if previous["id"] not in keep:
-                    self.delete("notes", previous["id"], expected_revision=previous["revision"])
+            obsolete = self.connection.execute(
+                "SELECT id, revision FROM notes WHERE meeting_id=? ORDER BY created_at, id",
+                (mid,),
+            ).fetchall()
+            for row in obsolete:
+                if row["id"] not in keep:
+                    self.delete("notes", row["id"], expected_revision=row["revision"])
             if isinstance(self, _InvalidationTarget):
                 self.invalidate(mid, notes=True)
 
@@ -484,6 +612,12 @@ class Store:
                     "created_at": (before["created_at"] if before else now_ms()),
                     "updated_at": now_ms(),
                 },
+            )
+            require(
+                len(canonical(item).encode("utf-8")) <= 1_048_576,
+                "document_too_large",
+                "Application resource exceeds 1 MiB.",
+                status=413,
             )
             if table in DOCUMENTS:
                 self.connection.execute(
@@ -653,15 +787,59 @@ class Store:
             (new_id(), event_type, entity_id, meeting_id, revision, canonical(data), now_ms()),
         )
 
+    def ensure_workspace_epoch(self) -> str:
+        """Return the persistent workspace epoch, creating one if absent."""
+        with self._mutex:
+            row = self.connection.execute(
+                "SELECT value FROM workspace_meta WHERE key='workspace_epoch'"
+            ).fetchone()
+            if row and row[0]:
+                return str(row[0])
+            epoch = new_id()
+            with self.transaction():
+                self.connection.execute(
+                    "INSERT OR REPLACE INTO workspace_meta(key, value) VALUES('workspace_epoch', ?)",
+                    (epoch,),
+                )
+            return epoch
+
+    def workspace_epoch(self) -> str:
+        return self.ensure_workspace_epoch()
+
+    def rotate_workspace_epoch(self) -> str:
+        """Generate and persist a fresh workspace epoch (called when the DB is replaced by restore)."""
+        epoch = new_id()
+        with self.transaction():
+            self.connection.execute(
+                "INSERT OR REPLACE INTO workspace_meta(key, value) VALUES('workspace_epoch', ?)",
+                (epoch,),
+            )
+        return epoch
+
     def events(
         self, after_seq: int = 0, meeting_id: str | None = None, limit: int = 200
     ) -> JSONDocument:
         with self._mutex:
+            epoch = self.ensure_workspace_epoch()
             bounds = self.connection.execute(
                 "SELECT COALESCE(MIN(seq),0),COALESCE(MAX(seq),0) FROM outbox_events"
             ).fetchone()
             if after_seq and after_seq < bounds[0] - 1:
-                return {"resync_required": True, "watermark": bounds[1], "items": []}
+                return {
+                    "resync_required": True,
+                    "resync_reason": "retention_gap",
+                    "watermark": bounds[1],
+                    "workspace_epoch": epoch,
+                    "items": [],
+                }
+            if after_seq > bounds[1]:
+                return {
+                    "resync_required": True,
+                    "resync_reason": "cursor_ahead",
+                    "watermark": bounds[1],
+                    "workspace_epoch": epoch,
+                    "items": [],
+                }
             rows = self.connection.execute(
                 "SELECT * FROM outbox_events WHERE seq>?"
                 + (" AND (meeting_id=? OR meeting_id IS NULL)" if meeting_id else "")
@@ -670,7 +848,9 @@ class Store:
             ).fetchall()
             return {
                 "resync_required": False,
+                "resync_reason": None,
                 "watermark": bounds[1],
+                "workspace_epoch": epoch,
                 "items": [
                     {
                         "protocol_version": 1,
@@ -681,6 +861,7 @@ class Store:
                         "entity_id": r["entity_id"],
                         "revision": r["revision"],
                         "occurred_at_ms": r["created_at"],
+                        "workspace_epoch": epoch,
                         "data": json.loads(r["payload_json"]),
                     }
                     for r in rows
@@ -695,49 +876,40 @@ class Store:
             status=409,
         )
         rollback = self.root / (".rollback-" + new_id())
+        db_name = self.path.name
         # Only the backed-up data is swapped; secrets, models and preferences stay in the root.
-        names = (
-            "workspace.sqlite3",
-            "workspace.sqlite3-wal",
-            "workspace.sqlite3-shm",
+        # Staged archives use the canonical database filename "workspace.sqlite3"; map it to
+        # the configured database filename and swap its actual WAL/SHM sidecars.
+        existing_names = (
+            db_name,
+            db_name + "-wal",
+            db_name + "-shm",
             "objects",
             "media",
         )
+        staged_mapping = (
+            ("workspace.sqlite3", db_name),
+            ("workspace.sqlite3-wal", db_name + "-wal"),
+            ("workspace.sqlite3-shm", db_name + "-shm"),
+            ("objects", "objects"),
+            ("media", "media"),
+        )
         moved_out: list[str] = []
-        moved_in: list[str] = []
+        moved_in: list[tuple[str, str]] = []
         with self._mutex:
             self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             self.connection.close()
             try:
                 rollback.mkdir()
-                for name in names:
+                for name in existing_names:
                     if (self.root / name).exists():
                         (self.root / name).rename(rollback / name)
                         moved_out.append(name)
-                for name in names:
-                    if (staged / name).exists():
-                        (staged / name).rename(self.root / name)
-                        moved_in.append(name)
-                self.connection = sqlite3.connect(
-                    self.path, isolation_level=None, check_same_thread=False
-                )
-                self.connection.row_factory = sqlite3.Row
-                self.connection.execute("PRAGMA foreign_keys=ON")
-                self.connection.execute("PRAGMA journal_mode=WAL")
-                self.connection.execute("PRAGMA synchronous=NORMAL")
-                version = self.connection.execute("PRAGMA user_version").fetchone()[0]
-                migrations = (
-                    Path(cast(str, vars(sys)["_MEIPASS"])) / "meeting_assistant" / "migrations"
-                    if getattr(sys, "frozen", False)
-                    else Path(__file__).resolve().parents[3] / "migrations"
-                )
-                for migration in sorted(migrations.glob("*.sql")):
-                    if int(migration.name.split("_")[0]) > version:
-                        self.connection.executescript(
-                            "BEGIN IMMEDIATE;\n"
-                            + migration.read_text(encoding="utf-8")
-                            + "\nCOMMIT;"
-                        )
+                for src_name, dst_name in staged_mapping:
+                    if (staged / src_name).exists():
+                        (staged / src_name).rename(self.root / dst_name)
+                        moved_in.append((src_name, dst_name))
+                self._open_connection(run_migrations=True)
                 require(
                     self.connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok",
                     "restore_reopen_failed",
@@ -750,31 +922,22 @@ class Store:
                     "Restored ownership checks failed.",
                     status=503,
                 )
-                self.columns = {
-                    row[0]: {
-                        col[1] for col in self.connection.execute(f'PRAGMA table_info("{row[0]}")')
-                    }
-                    for row in self.connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-                    ).fetchall()
-                }
-                self.tables = frozenset(
-                    name
-                    for name, columns in self.columns.items()
-                    if {"id", "revision", "created_at", "updated_at", "extensions_json"} <= columns
-                )
+                validate_database_schema(self.connection)
+                self.rotate_workspace_epoch()
+                with contextlib.suppress(OSError):
+                    self.path.chmod(0o600)
             except BaseException:
                 with contextlib.suppress(Exception):
                     self.connection.close()
-                for name in moved_in:
-                    (self.root / name).rename(staged / name)
-                for name in moved_out:
-                    (rollback / name).rename(self.root / name)
-                self.connection = sqlite3.connect(
-                    self.path, isolation_level=None, check_same_thread=False
-                )
-                self.connection.row_factory = sqlite3.Row
-                self.connection.execute("PRAGMA foreign_keys=ON")
+                for src_name, dst_name in reversed(moved_in):
+                    if (self.root / dst_name).exists():
+                        (self.root / dst_name).rename(staged / src_name)
+                for sidecar in (db_name + "-wal", db_name + "-shm"):
+                    (self.root / sidecar).unlink(missing_ok=True)
+                for name in reversed(moved_out):
+                    if (rollback / name).exists():
+                        (rollback / name).rename(self.root / name)
+                self._open_connection(run_migrations=False)
                 raise
         shutil.rmtree(staged, ignore_errors=True)
         return rollback

@@ -39,8 +39,16 @@ class ProviderHTTP:
             fail("connection_disabled", "The connection is disabled")
         provider = connection["provider"]
         origin = ORIGINS.get(provider)
-        if provider == "github" and connection.get("api_origin"):
-            origin = safe_https(connection["api_origin"]).rstrip("/")
+        if provider == "github":
+            configured = connection.get("api_origin")
+            bound = connection.get("credential_origin")
+            if configured:
+                origin = safe_https(configured).rstrip("/")
+            if bound and safe_https(bound).rstrip("/") != origin:
+                fail(
+                    "credential_origin_mismatch",
+                    "The stored GitHub credential is bound to a different API origin",
+                )
         if not origin:
             fail("unknown_provider", "Unsupported connected provider")
         url = urljoin(origin + "/", path)
@@ -127,7 +135,11 @@ class ProviderHTTP:
         try:
             data = response.json() if response.content else None
         except ValueError:
-            fail("provider_protocol", "The provider returned invalid JSON")
+            fail(
+                "provider_protocol",
+                "The provider returned invalid JSON",
+                http_status=response.status_code,
+            )
         return {"status": response.status_code, "headers": dict(response.headers), "json": data}
 
     async def _token(self, connection: dict[str, Any]) -> str:

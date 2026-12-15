@@ -52,6 +52,39 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def split_archive(
+    archive: Path,
+    output_dir: Path,
+    base_name: str,
+    *,
+    part_limit: int = 1_900_000_000,
+    chunk_size: int = 4 * 1024 * 1024,
+) -> list[Path]:
+    if archive.stat().st_size <= part_limit:
+        return [archive]
+    parts: list[Path] = []
+    with archive.open("rb") as source:
+        index = 1
+        while True:
+            first = source.read(min(chunk_size, part_limit))
+            if not first:
+                break
+            part = output_dir / f"{base_name}.part{index}.zip"
+            with part.open("wb") as sink:
+                sink.write(first)
+                remaining = part_limit - len(first)
+                while remaining > 0:
+                    data = source.read(min(chunk_size, remaining))
+                    if not data:
+                        break
+                    sink.write(data)
+                    remaining -= len(data)
+            parts.append(part)
+            index += 1
+    archive.unlink()
+    return parts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("family", choices=FAMILIES)
@@ -125,6 +158,26 @@ def main():
         cwd=root,
         env=environment,
     )
+    worker_python = subprocess.run(
+        [
+            uv,
+            "run",
+            "--project",
+            str(family),
+            "--frozen",
+            "--group",
+            "build",
+            "python",
+            "-c",
+            "import platform; print(platform.python_version())",
+        ],
+        check=True,
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    ).stdout.strip()
     worker_source = root / "workers" / runtime_family / "worker.py"
     command = [
         uv,
@@ -214,12 +267,15 @@ def main():
         "executable_sha256": digest(executable),
         "files": files,
         "build": {
-            "python": platform.python_version(),
+            "python": worker_python,
             "worker_lock_sha256": digest(family / "uv.lock"),
             "source_sha256": digest(worker_source),
             "protocol_source_sha256": digest(
                 root / "engine/meeting_assistant/infrastructure/workers/runtime.py"
             ),
+            "builder_sha256": digest(root / "workers/build.py"),
+            "notices_sha256": digest(root / "workers/notices.py"),
+            "descriptor_sha256": digest(root / "engine/catalog/runtimes" / (args.family + ".json")),
         },
         "weights_included": False,
         "platform_validation": "requires real target smoke"
@@ -237,18 +293,7 @@ def main():
     # GitHub release assets are capped at 2 GiB; split oversized archives
     # into ordered parts. The engine verifies each part's SHA256, then
     # concatenates them back into the archive before extraction.
-    part_limit = 1_900_000_000
-    archive_parts = [archive]
-    if archive.stat().st_size > part_limit:
-        archive_parts = []
-        with archive.open("rb") as source:
-            index = 1
-            while chunk := source.read(part_limit):
-                part = output / f"{output.name}.part{index}.zip"
-                part.write_bytes(chunk)
-                archive_parts.append(part)
-                index += 1
-        archive.unlink()
+    archive_parts = split_archive(archive, output, output.name)
     combined = hashlib.sha256()
     for part in archive_parts:
         with part.open("rb") as stream:

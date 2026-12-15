@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import secrets
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -141,6 +142,66 @@ class Authorization:
         return scopes
 
 
+def _resolve_http_operation(method: str, path: str) -> str:
+    if "/commands/" in path:
+        return path.split("/commands/", 1)[1]
+    normalized = path.rstrip("/")
+    if normalized == "/api/v1/diagnostics":
+        return "diagnostics"
+    if normalized == "/api/v1/meetings":
+        return "meetings.list" if method == "GET" else "meetings.create"
+    if normalized.startswith("/api/v1/meetings/"):
+        parts = normalized[len("/api/v1/meetings/") :].split("/")
+        if len(parts) == 1 and parts[0]:
+            if method == "GET":
+                return "meetings.get"
+            if method == "PATCH":
+                return "meetings.update"
+            if method == "DELETE":
+                return "meetings.delete"
+        if len(parts) == 2 and parts[0]:
+            if method == "GET" and parts[1] == "transcript":
+                return "transcript.list"
+            if method == "POST":
+                return "meetings." + parts[1]
+    if normalized == "/api/v1/jobs" and method == "GET":
+        return "jobs.list"
+    if normalized == "/api/v1/search" and method == "GET":
+        return "search.query"
+    if normalized in ("/api/v1/ask", "/api/v1/ask/stream") and method == "POST":
+        return "ask.query"
+    return normalized.rsplit("/", 1)[-1]
+
+
+def _decode_query_params(
+    request: Request,
+    *,
+    int_fields: frozenset[str] = frozenset({"limit"}),
+    list_fields: frozenset[str] = frozenset(),
+) -> JSONDocument:
+    payload: dict[str, Any] = {}
+    params = request.query_params
+    for key in params.keys():
+        values = params.getlist(key)
+        if key in list_fields:
+            payload[key] = values
+            continue
+        value = values[-1]
+        if key in int_fields:
+            try:
+                payload[key] = int(value)
+            except ValueError as exc:
+                raise AppError(
+                    "validation_error",
+                    "Query parameter must be an integer.",
+                    status=422,
+                    details={"fields": [[key]]},
+                ) from exc
+        else:
+            payload[key] = value
+    return payload
+
+
 class _RequestGuard:
     def __init__(self, app: ASGIApp, authorization: Authorization) -> None:
         self.app = app
@@ -156,11 +217,7 @@ class _RequestGuard:
             health = request.url.path in ("/api/v1/health", "/health")
             # Health reveals no workspace text or credentials, but still has loopback Host checks.
             if not health:
-                operation = (
-                    request.path_params.get("operation_id") or request.url.path.rsplit("/", 1)[-1]
-                )
-                if "/commands/" in request.url.path:
-                    operation = request.url.path.split("/commands/", 1)[1]
+                operation = _resolve_http_operation(request.method, request.url.path)
                 self.authorization.authenticate(
                     request.headers, request.client.host if request.client else None, operation
                 )
@@ -317,7 +374,9 @@ def create_app(
             "sensitive_data_included": False,
         }
 
-    async def execute(operation_id: str, payload: JSONDocument, request: Request) -> JSONResponse:
+    async def dispatch_http(
+        operation_id: str, payload: JSONDocument, request: Request
+    ) -> JSONDocument:
         auth.authenticate(
             request.headers, request.client.host if request.client else None, operation_id
         )
@@ -340,7 +399,7 @@ def create_app(
                     details={"fields": [list(e["loc"]) for e in exc.errors()]},
                 ) from exc
         try:
-            result = await workspace.adispatch(operation_id, payload)
+            return await workspace.adispatch(operation_id, payload)
         except KeyError as exc:
             raise AppError(
                 "missing_field",
@@ -355,13 +414,8 @@ def create_app(
                 status=422,
                 details={"exception_type": type(exc).__name__},
             ) from exc
-        return JSONResponse(
-            result,
-            status_code=202 if result.get("status") == "accepted" or result.get("job") else 200,
-        )
 
-    @app.post("/api/v1/commands/{operation_id}", operation_id="application_command")
-    async def command(operation_id: str, request: Request) -> JSONResponse:
+    async def parse_json_object(request: Request) -> JSONDocument:
         try:
             payload: object = await request.json()
         except json.JSONDecodeError as exc:
@@ -372,15 +426,26 @@ def create_app(
             "Command payload must be an object.",
             status=422,
         )
-        return await execute(operation_id, cast(JSONDocument, payload), request)
+        return cast(JSONDocument, payload)
+
+    async def execute(operation_id: str, payload: JSONDocument, request: Request) -> JSONResponse:
+        result = await dispatch_http(operation_id, payload, request)
+        return JSONResponse(
+            result,
+            status_code=202 if result.get("status") == "accepted" or result.get("job") else 200,
+        )
+
+    @app.post("/api/v1/commands/{operation_id}", operation_id="application_command")
+    async def command(operation_id: str, request: Request) -> JSONResponse:
+        return await execute(operation_id, await parse_json_object(request), request)
 
     @app.get("/api/v1/meetings")
     async def meetings(request: Request) -> JSONResponse:
-        return await execute("meetings.list", dict(request.query_params), request)
+        return await execute("meetings.list", _decode_query_params(request), request)
 
     @app.post("/api/v1/meetings")
     async def create_meeting(request: Request) -> JSONResponse:
-        return await execute("meetings.create", await request.json(), request)
+        return await execute("meetings.create", await parse_json_object(request), request)
 
     @app.get("/api/v1/meetings/{meeting_id}")
     async def get_meeting(meeting_id: str, request: Request) -> JSONResponse:
@@ -388,7 +453,7 @@ def create_app(
 
     @app.patch("/api/v1/meetings/{meeting_id}")
     async def patch_meeting(meeting_id: str, request: Request) -> JSONResponse:
-        p: JSONDocument = await request.json()
+        p = await parse_json_object(request)
         p["id"] = meeting_id
         if request.headers.get("if-match"):
             p["expected_revision"] = int(request.headers["if-match"].strip('"'))
@@ -415,13 +480,17 @@ def create_app(
             status=404,
         )
         return await execute(
-            "meetings." + action, {**await request.json(), "meeting_id": meeting_id}, request
+            "meetings." + action,
+            {**await parse_json_object(request), "meeting_id": meeting_id},
+            request,
         )
 
     @app.get("/api/v1/meetings/{meeting_id}/transcript")
     async def get_transcript(meeting_id: str, request: Request) -> JSONResponse:
         return await execute(
-            "transcript.list", {"meeting_id": meeting_id, **dict(request.query_params)}, request
+            "transcript.list",
+            {"meeting_id": meeting_id, **_decode_query_params(request)},
+            request,
         )
 
     @app.get("/api/v1/jobs")
@@ -430,18 +499,19 @@ def create_app(
 
     @app.get("/api/v1/search")
     async def search(request: Request) -> JSONResponse:
-        return await execute("search.query", dict(request.query_params), request)
+        return await execute(
+            "search.query",
+            _decode_query_params(request, list_fields=frozenset({"meeting_ids", "sources"})),
+            request,
+        )
 
     @app.post("/api/v1/ask")
     async def ask(request: Request) -> JSONResponse:
-        return await execute("ask.query", await request.json(), request)
+        return await execute("ask.query", await parse_json_object(request), request)
 
     @app.post("/api/v1/ask/stream")
     async def ask_stream(request: Request) -> StreamingResponse:
-        auth.authenticate(
-            request.headers, request.client.host if request.client else None, "ask.query"
-        )
-        result = await workspace.adispatch("ask.query", await request.json())
+        result = await dispatch_http("ask.query", await parse_json_object(request), request)
 
         async def stream() -> AsyncGenerator[str]:
             yield "event: answer\ndata: " + canonical(result) + "\n\n"
@@ -454,6 +524,33 @@ def create_app(
     @app.websocket("/api/v1/events")
     async def events(socket: WebSocket) -> None:
         live = None
+        disconnect_task: asyncio.Task[None] | None = None
+        disconnected = asyncio.Event()
+
+        async def send_resync(watermark: int, reason: str, workspace_epoch: str) -> None:
+            frame = {
+                "protocol_version": 1,
+                "type": "resync_required",
+                "watermark": watermark,
+                "reason": reason,
+                "workspace_epoch": workspace_epoch,
+            }
+            with contextlib.suppress(TimeoutError, WebSocketDisconnect, ConnectionError):
+                await asyncio.wait_for(socket.send_json(frame), 1)
+            with contextlib.suppress(WebSocketDisconnect, ConnectionError, RuntimeError):
+                await socket.close(code=4009, reason=reason)
+
+        async def watch_disconnect() -> None:
+            try:
+                while True:
+                    message = await socket.receive()
+                    if message.get("type") == "websocket.disconnect":
+                        break
+            except (WebSocketDisconnect, ConnectionError, RuntimeError):
+                pass
+            finally:
+                disconnected.set()
+
         try:
             auth.authenticate(
                 socket.headers, socket.client.host if socket.client else None, "events"
@@ -461,43 +558,84 @@ def create_app(
             after = int(socket.query_params.get("after_seq", "0"))
             require(after >= 0, "invalid_cursor", "Event sequence cannot be negative.", status=422)
             meeting_id = socket.query_params.get("meeting_id")
+            client_epoch = socket.query_params.get("workspace_epoch") or None
             await socket.accept()
             live = workspace.subscribe_live()
-            while not workspace.stopping:
+            disconnect_task = asyncio.create_task(watch_disconnect())
+            deferred_live: list[JSONDocument] = []
+            while not workspace.stopping and not disconnected.is_set():
+                previous_after = after
                 batch = workspace.events(after, meeting_id, limit=200)
-                if batch["resync_required"]:
-                    await socket.send_json(
-                        {"type": "resync_required", "watermark": batch["watermark"]}
-                    )
-                    await socket.close(code=4009, reason="resync_required")
+                watermark = int(batch["watermark"])
+                current_epoch = str(batch["workspace_epoch"])
+                if client_epoch is not None and client_epoch != current_epoch:
+                    deferred_live.clear()
+                    await send_resync(watermark, "workspace_replaced", current_epoch)
                     return
-                for event in batch["items"]:
+                if client_epoch is None:
+                    client_epoch = current_epoch
+                if batch["resync_required"]:
+                    deferred_live.clear()
+                    reason = str(batch.get("resync_reason") or "retention_gap")
+                    await send_resync(watermark, reason, current_epoch)
+                    return
+                items = batch["items"]
+                for event in items:
                     try:
                         await asyncio.wait_for(socket.send_json(event), 2)
                     except TimeoutError:
-                        await socket.close(code=4009, reason="slow_consumer_resync")
+                        await send_resync(watermark, "slow_consumer", current_epoch)
                         return
                     after = event["seq"]
                 # Filtered streams advance over unrelated durable events without leaking their payloads.
-                if not batch["items"]:
-                    after = max(after, batch["watermark"])
+                if not items:
+                    after = max(after, watermark)
+                elif len(items) == 200:
+                    # More durable events may still be pending; drain them before live events.
+                    continue
+                cursor_advanced = after > previous_after
                 while not live.empty():
-                    event = live.get_nowait()
-                    if meeting_id and event["meeting_id"] != meeting_id:
+                    deferred_live.append(live.get_nowait())
+                if len(deferred_live) > 200:
+                    deferred_live = deferred_live[-200:]
+                if deferred_live:
+                    remaining: list[JSONDocument] = []
+                    for event in deferred_live:
+                        if meeting_id and event["meeting_id"] != meeting_id:
+                            continue
+                        event_epoch = event.get("workspace_epoch")
+                        if event_epoch is not None and event_epoch != current_epoch:
+                            # Stale pre-restore frame from a previous workspace epoch.
+                            continue
+                        if workspace.get("meetings", event["meeting_id"]) is None:
+                            continue
+                        event_seq = int(event.get("seq", 0))
+                        if event_seq > watermark:
+                            # Stale pre-restore frame whose sequence exceeds the current workspace watermark.
+                            continue
+                        if watermark > 0 and event_seq > after:
+                            remaining.append(event)
+                            continue
+                        try:
+                            await asyncio.wait_for(socket.send_json(event), 2)
+                        except TimeoutError:
+                            await send_resync(watermark, "slow_consumer", current_epoch)
+                            return
+                    deferred_live = remaining
+                    if deferred_live and cursor_advanced:
+                        # Pending durable events exist up to the live event's watermark; fetch them immediately.
                         continue
-                    if workspace.get("meetings", event["meeting_id"]) is None:
-                        continue
-                    try:
-                        await asyncio.wait_for(socket.send_json(event), 2)
-                    except TimeoutError:
-                        await socket.close(code=4009, reason="slow_consumer_resync")
-                        return
-                await asyncio.sleep(0.1)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(disconnected.wait(), 0.1)
         except AppError as exc:
             await socket.close(code=4401 if exc.status == 401 else 4403, reason=exc.code)
         except (WebSocketDisconnect, ConnectionError):
             return
         finally:
+            if disconnect_task is not None:
+                disconnect_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await disconnect_task
             if live is not None:
                 workspace.unsubscribe_live(live)
 

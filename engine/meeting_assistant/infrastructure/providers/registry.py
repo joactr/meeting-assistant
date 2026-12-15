@@ -397,7 +397,7 @@ class ProviderRegistry:
         client: httpx.AsyncClient | None = None,
         worker_runtimes: dict[str, WorkerClient] | None = None,
     ) -> None:
-        self.client = client or httpx.AsyncClient(follow_redirects=False)
+        self.client = client or httpx.AsyncClient(follow_redirects=False, trust_env=False)
         self.worker_runtimes: dict[str, WorkerClient] = worker_runtimes or {}
 
     def resolve(

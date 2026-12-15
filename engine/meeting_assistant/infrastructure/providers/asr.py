@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -28,16 +29,18 @@ class CloudSpeechSession:
         sample_rate: int,
         origin_ms: int,
         vocabulary: list[str],
+        language: str | None = None,
         diarization: bool = False,
     ):
         self.connection, self.profile, self.secret = connection, profile, secret
         self.sample_rate, self.origin_ms = sample_rate, origin_ms
-        self.vocabulary, self.diarization = vocabulary, diarization
+        self.vocabulary, self.language, self.diarization = vocabulary, language, diarization
         self.stream_id = str(uuid.uuid4())
         self.revisions: defaultdict[str, int] = defaultdict(int)
         self.socket: ClientConnection | None = None
         self._flushed = asyncio.Event()
         self._closed = asyncio.Event()
+        self._aborting = False
         self._events: asyncio.Queue[TranscriptHypothesis | ProviderError | None] = asyncio.Queue(
             maxsize=128
         )
@@ -79,8 +82,13 @@ class CloudSpeechSession:
                 ("diarize", str(self.diarization).lower()),
             ]
             query.extend(("keyterm", term) for term in self.vocabulary)
-            if self.profile.options.get("language"):
-                query.append(("language", self.profile.options["language"]))
+            selected_language = (
+                self.language
+                if self.language and self.language != "auto"
+                else self.profile.options.get("language")
+            )
+            if selected_language and selected_language != "auto":
+                query.append(("language", selected_language))
             url, headers = (
                 websocket_base + "/v1/listen?" + urlencode(query),
                 {"Authorization": "Token " + self.secret},
@@ -131,8 +139,18 @@ class CloudSpeechSession:
             raise ProviderError("invalid_input", "Expected mono signed 16-bit PCM")
         await self.socket.send(pcm)
 
+    def _signal_terminal_nonblocking(self) -> None:
+        try:
+            self._events.put_nowait(None)
+        except asyncio.QueueFull:
+            with contextlib.suppress(asyncio.QueueEmpty):
+                self._events.get_nowait()
+            with contextlib.suppress(asyncio.QueueFull):
+                self._events.put_nowait(None)
+
     async def _receive(self) -> None:
         assert self.socket is not None
+        cancelled = False
         try:
             async for raw in self.socket:
                 frame: dict[str, Any] = json.loads(raw)
@@ -148,16 +166,22 @@ class CloudSpeechSession:
                 ):
                     self._flushed.set()
         except asyncio.CancelledError:
+            cancelled = True
             raise
         except ProviderError as exc:
-            await self._events.put(exc)
+            if not self._aborting:
+                await self._events.put(exc)
         except Exception:
-            await self._events.put(
-                ProviderError("network", "The speech connection dropped.", retryable=True)
-            )
+            if not self._aborting:
+                await self._events.put(
+                    ProviderError("network", "The speech connection dropped.", retryable=True)
+                )
         finally:
             self._closed.set()
-            await self._events.put(None)
+            if cancelled or self._aborting:
+                self._signal_terminal_nonblocking()
+            else:
+                await self._events.put(None)
 
     def normalize(self, frame: dict[str, Any]) -> TranscriptHypothesis | None:
         metadata: dict[str, Any]
@@ -263,28 +287,39 @@ class CloudSpeechSession:
 
     async def close(self) -> None:
         if self.socket:
-            await self.socket.send(
-                json.dumps(
-                    {
-                        "type": "CloseStream"
-                        if self.connection.adapter == "deepgram"
-                        else "Terminate"
-                    }
+            with contextlib.suppress(Exception):
+                await self.socket.send(
+                    json.dumps(
+                        {
+                            "type": "CloseStream"
+                            if self.connection.adapter == "deepgram"
+                            else "Terminate"
+                        }
+                    )
                 )
-            )
             try:
                 await asyncio.wait_for(self._closed.wait(), 5)
             except TimeoutError:
                 pass
-            await self.socket.close()
-        if self._receiver and not self._receiver.done():
-            self._receiver.cancel()
+            with contextlib.suppress(Exception):
+                await self.socket.close()
+        if self._receiver:
+            if not self._receiver.done():
+                self._aborting = True
+                self._receiver.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._receiver
 
     async def abort(self) -> None:
+        self._aborting = True
         if self.socket:
-            await self.socket.close()
+            with contextlib.suppress(Exception):
+                await self.socket.close()
         if self._receiver:
-            self._receiver.cancel()
+            if not self._receiver.done():
+                self._receiver.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._receiver
 
 
 class CloudASR:
@@ -305,6 +340,7 @@ class CloudASR:
         sample_rate: int,
         origin_ms: int = 0,
         vocabulary: list[str] | None = None,
+        language: str | None = None,
         diarization: bool = False,
     ) -> CloudSpeechSession:
         return await CloudSpeechSession(
@@ -314,6 +350,7 @@ class CloudASR:
             sample_rate=sample_rate,
             origin_ms=origin_ms,
             vocabulary=vocabulary or [],
+            language=language,
             diarization=diarization,
         ).open()
 
@@ -325,6 +362,7 @@ class CloudASR:
         deadline: float,
         origin_ms: int = 0,
         vocabulary: list[str] | None = None,
+        language: str | None = None,
         diarization: bool = False,
         cancelled: asyncio.Event | None = None,
     ) -> list[TranscriptHypothesis]:
@@ -335,6 +373,13 @@ class CloudASR:
                 ("utterances", "true"),
             ]
             query.extend(("keyterm", v) for v in vocabulary or [])
+            selected_language = (
+                language
+                if language and language != "auto"
+                else self.profile.options.get("language")
+            )
+            if selected_language and selected_language != "auto":
+                query.append(("language", selected_language))
             data = await json_request(
                 self.client,
                 "POST",

@@ -107,6 +107,7 @@ class InferenceService:
         self.policy_resolver = policy_resolver
         self.model_runtime = model_runtime
         self.tokens = CancellationTokens()
+        self._active_destinations: dict[str, str] = {}
         self.connection_locks: dict[str, asyncio.Semaphore] = {}
         self.gpu_lock = asyncio.Semaphore(1)
 
@@ -121,7 +122,7 @@ class InferenceService:
             )
         return worker
 
-    async def _authorize(self, route: Route) -> str | None:
+    async def _check_consent(self, route: Route) -> None:
         # A loopback URL is not evidence of execution location (Ollama can route cloud models).
         if resolve_capabilities(route.connection, route.profile).execution != "local":
             allowed = await maybe_await(
@@ -131,15 +132,28 @@ class InferenceService:
                 raise ProviderError(
                     "permission", "This destination/data scope has not been consented"
                 )
+
+    async def _authorize(self, route: Route) -> str | None:
+        await self._check_consent(route)
         if route.connection.secret_ref:
             secret = await maybe_await(self.secret_resolver(route.connection.secret_ref))
             if not secret:
                 raise ProviderError("auth", "Selected credential reference is unavailable")
+            await self._check_consent(route)
             return secret
         return None
 
     def cancel(self, token: str) -> bool:
         return self.tokens.cancel(token)
+
+    def cancel_destination(self, destination: str | None = None) -> int:
+        """Cancel active inference tokens bound to `destination` (or all if None)."""
+        cancelled = 0
+        for token, dest in list(self._active_destinations.items()):
+            if destination is None or dest == destination:
+                if self.tokens.cancel(token):
+                    cancelled += 1
+        return cancelled
 
     def _policy(self, value: dict[str, Any]) -> TaskPolicy:
         try:
@@ -265,6 +279,7 @@ class InferenceService:
                             "permission",
                             "Ask requires explicit historical_excerpts consent, separate from current meeting text",
                         )
+                    self._active_destinations[token] = route.connection.destination
                     secret = await self._authorize(route)
                     llm = self.registry.resolve(route.connection, route.profile, secret)
                     capability = llm.capabilities
@@ -353,6 +368,7 @@ class InferenceService:
                             cancellation_token=token,
                         )
                         candidate = None
+                        await self._check_consent(route)
                         try:
                             candidate, usage = await self._collect(llm, request, cancelled)
                             if isinstance(candidate, dict):
@@ -443,6 +459,7 @@ class InferenceService:
                         raise
             raise last_error or ProviderError("unsupported", "No selected inference route")
         finally:
+            self._active_destinations.pop(token, None)
             self.tokens.release(token)
 
     @staticmethod
@@ -1006,6 +1023,7 @@ class InferenceService:
             deadline=time.monotonic() + (parsed.budgets.deadline_seconds or 120),
             origin_ms=origin_ms,
             vocabulary=vocabulary or [],
+            **({"language": language} if adapter != "azure-speech" else {}),
             diarization=bool(parsed.profile.options.get("diarization", False)),
             cancelled=cancelled,
         )
@@ -1060,6 +1078,7 @@ class InferenceService:
             sample_rate=sample_rate,
             origin_ms=origin_ms,
             vocabulary=vocabulary,
+            language=language,
             diarization=diarization,
         )
 

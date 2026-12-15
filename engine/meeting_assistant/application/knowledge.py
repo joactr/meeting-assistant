@@ -45,6 +45,44 @@ def scoped_meetings(
     return ordered[:limit] if limit is not None else ordered
 
 
+def _note_text(note: dict[str, Any]) -> str:
+    heading = str(note.get("heading") or "").strip()
+    body = str(note.get("body_markdown") or "").strip()
+    if heading and body:
+        return f"{heading}\n{body}"
+    return heading or body
+
+
+def _agenda_entries(meeting: dict[str, Any], payload: dict[str, Any]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    config: dict[str, Any] = meeting.get("config_snapshot") or {}
+    candidates: list[tuple[str, object]] = [
+        ("config", config.get("human_agenda")),
+        ("request", payload.get("human_agenda")),
+    ]
+    for origin, raw in candidates:
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        source_id = f"agenda:{meeting['id']}:{fingerprint({'origin': origin, 'text': text})[:16]}"
+        entries.append(
+            {
+                "id": source_id,
+                "source_id": source_id,
+                "meeting_id": meeting["id"],
+                "text": text,
+                "revision": 1,
+                "kind": "human_agenda",
+                "origin": origin,
+            }
+        )
+    return entries
+
+
 def evidence_for(workspace: Workspace, meetings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     evidence: list[dict[str, Any]] = []
     for meeting in meetings:
@@ -64,12 +102,15 @@ def evidence_for(workspace: Workspace, meetings: list[dict[str, Any]]) -> list[d
                 }
             )
         for note in all_items(workspace, "notes", {"meeting_id": meeting["id"]}):
+            text = _note_text(note)
+            if not text:
+                continue
             evidence.append(
                 {
                     "id": note["id"],
                     "source_id": note["id"],
                     "meeting_id": meeting["id"],
-                    "text": note["body_markdown"],
+                    "text": text,
                     "revision": note["revision"],
                     "kind": "human_note",
                 }
@@ -154,6 +195,8 @@ def save_grounded_result(
                 continue
             seen.add(reference["source_id"])
             source = sources[reference["source_id"]]
+            if source.get("kind") == "human_agenda":
+                continue
             utterance = workspace.get("utterances", source["source_id"])
             workspace.put(
                 "citations",
@@ -186,17 +229,22 @@ def register_knowledge(workspace: Workspace, registry: CommandRegistry) -> None:
         selected = historical + ([meeting] if kind == "post" else [])
         evidence = evidence_for(workspace, selected)
         if kind == "pre":
-            evidence += [
-                {
-                    "id": note["id"],
-                    "source_id": note["id"],
-                    "meeting_id": meeting["id"],
-                    "text": note["body_markdown"],
-                    "revision": note["revision"],
-                    "kind": "human_note",
-                }
-                for note in all_items(workspace, "notes", {"meeting_id": meeting["id"]})
-            ]
+            for note in all_items(workspace, "notes", {"meeting_id": meeting["id"]}):
+                text = _note_text(note)
+                if not text:
+                    continue
+                evidence.append(
+                    {
+                        "id": note["id"],
+                        "source_id": note["id"],
+                        "meeting_id": meeting["id"],
+                        "text": text,
+                        "revision": note["revision"],
+                        "kind": "human_note",
+                    }
+                )
+        agenda_entries = _agenda_entries(meeting, payload)
+        evidence += agenda_entries
         policy = payload.get("policy") or task_policy(workspace, "briefings", meeting)
         scope = {
             "project_id": meeting.get("project_id"),
@@ -224,6 +272,7 @@ def register_knowledge(workspace: Workspace, registry: CommandRegistry) -> None:
             {
                 "scope": scope,
                 "inputs": [(item["source_id"], item["revision"]) for item in evidence],
+                "human_agenda": [item["text"] for item in agenda_entries],
                 "actions": [(item["id"], item["revision"]) for item in actions],
                 "decisions": [(item["id"], item["revision"]) for item in decisions],
                 "calendar_event_revision": event.get("revision") if event else None,
@@ -282,11 +331,15 @@ def register_knowledge(workspace: Workspace, registry: CommandRegistry) -> None:
                     }
                     if event
                     else None,
-                    "human_agenda": [item for item in evidence if item["kind"] == "human_note"],
+                    "human_agenda": [
+                        item for item in evidence if item["kind"] in ("human_note", "human_agenda")
+                    ],
                     "post_brief_policy": "Compare current meeting delta with previous scoped facts; distinguish changed/superseded decisions, new/open actions and unresolved risks.",
                 },
             )
         for source in evidence:
+            if source.get("kind") == "human_agenda":
+                continue
             live = workspace.get("utterances", source["source_id"]) or workspace.get(
                 "notes", source["source_id"]
             )

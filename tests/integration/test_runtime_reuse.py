@@ -119,6 +119,7 @@ async def test_idle_workers_stay_loaded_while_a_meeting_is_live(tmp_path, monkey
     class Worker:
         def __init__(self, name: str, idle: float) -> None:
             self.name, self.lock, self.last_used = name, asyncio.Lock(), time.monotonic() - idle
+            self.session_lock = asyncio.Lock()
 
         async def close(self) -> None:
             closed.append(self.name)

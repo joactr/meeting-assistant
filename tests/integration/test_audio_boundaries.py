@@ -113,9 +113,16 @@ async def test_stopped_source_rejects_packets_despite_cached_lookup(tmp_path: Pa
             {"state": "stopped"},
             expected_revision=source["revision"],
         )
+        expected_version = w.capture_version
         writer.write(packet(2))
         await writer.drain()
-        await asyncio.sleep(0.2)
+        for _ in range(200):
+            cached = pipeline.lookups.get((1, 0))
+            if cached is not None and cached[0] == expected_version:
+                break
+            await asyncio.sleep(0.01)
+        cached = pipeline.lookups.get((1, 0))
+        assert cached is not None and cached[0] == expected_version and cached[1] is None
         assert [p.sequence for p in pipeline.buffers[(1, 0)]] == [1]
     finally:
         writer.close()

@@ -332,7 +332,9 @@ def test_p29_explicit_original_synthetic_legacy_import(
     ]
 
 
-def test_note_revision_projection_and_historical_snapshot(workspace: Workspace) -> None:
+def test_note_revision_projection_and_historical_snapshot(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     meeting = create_text_meeting(workspace)
     workspace.put(
         "human_notes",
@@ -347,16 +349,19 @@ def test_note_revision_projection_and_historical_snapshot(workspace: Workspace) 
         workspace.list("notes", {"meeting_id": meeting["id"]})[0]["body_markdown"]
         == "Synthetic human-only note"
     )
+    import meeting_assistant.infrastructure.sqlite.store as store_mod
+
+    clock = 1_700_000_001_000
+    monkeypatch.setattr(store_mod, "now_ms", lambda: clock)
     project = workspace.put("projects", new_id(), {"name": "Synthetic project"})
     historical_time = project["updated_at"]
+    clock = 1_700_000_002_000
     workspace.put(
         "projects", project["id"], {"name": "Changed"}, expected_revision=project["revision"]
     )
     historical = workspace.snapshot_at("projects", historical_time)
-    assert historical[0]["name"] in (
-        "Synthetic project",
-        "Changed",
-    )  # same-ms writes have sequence-defined order
+    assert len(historical) == 1
+    assert historical[0]["name"] == "Synthetic project"
 
 
 def test_bootstrap_registers_media_voice_knowledge_and_retention(workspace: Workspace) -> None:

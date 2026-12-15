@@ -63,6 +63,18 @@
     "type": {
       "title": "Type",
       "type": "string"
+    },
+    "workspace_epoch": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Workspace Epoch"
     }
   },
   "required": [

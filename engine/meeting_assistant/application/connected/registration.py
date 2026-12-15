@@ -24,6 +24,8 @@ from .vocabulary import VocabularyService
 class CommandPayload(BaseModel):
     model_config = ConfigDict(extra="allow", strict=True)
     expected_revision: int | None = None
+    expected_minutes_revision: int | None = None
+    section_choices: dict[str, str] | None = None
     profile_id: str | None = None
     reviewed: bool = False
     authorize_duplicate_risk: bool = False
@@ -33,6 +35,9 @@ class CommandPayload(BaseModel):
     reminders_enabled: bool = False
     retry: bool = False
     read: bool = False
+    upcoming: bool = False
+    manual: bool = False
+    idempotency_key: str | None = None
     priority: int = 0
     weekday: int = Field(default=4, ge=0, le=6)
     reminder_minutes: int = Field(default=5, ge=0, le=1440)
@@ -48,6 +53,7 @@ class CommandPayload(BaseModel):
 FIELD_TYPES: dict[str, Any] = {
     "id": str,
     "meeting_id": str,
+    "version_id": str,
     "project_id": str,
     "connection_id": str,
     "action_id": str,
@@ -110,6 +116,8 @@ REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
     "minutes.prepare": ("meeting_id", "note_revision"),
     "minutes.approve": ("id",),
     "minutes.edit": ("meeting_id", "sections", "expected_revision"),
+    "minutes.restore": ("meeting_id", "version_id", "expected_revision"),
+    "minutes.discard": ("id",),
     "digest.schedule.get": ("project_id",),
     "digest.schedule.save": ("project_id", "timezone"),
     "digest.preview": ("project_id",),
@@ -285,6 +293,8 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
         "minutes.prepare": connected.notes.prepare,
         "minutes.approve": connected.notes.approve,
         "minutes.edit": connected.notes.edit,
+        "minutes.restore": connected.notes.restore,
+        "minutes.discard": connected.notes.discard,
         "digest.schedule.get": connected.digest.schedule_get,
         "digest.schedule.save": connected.digest.schedule_save,
         "digest.preview": connected.digest.preview,

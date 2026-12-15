@@ -7,8 +7,15 @@ from typing import Any
 
 import httpx
 
-from .contracts import Connection, ModelProfile, ProviderError, TranscriptHypothesis, Word
-from .llm import http_error, safe_endpoint
+from .contracts import (
+    Connection,
+    ModelProfile,
+    ProviderError,
+    TranscriptHypothesis,
+    Word,
+    check_deadline,
+)
+from .llm import await_with_deadline, http_error, safe_endpoint
 
 
 class AzureFileASR:
@@ -38,8 +45,7 @@ class AzureFileASR:
                 "unsupported",
                 "Azure fast file transcription does not advertise continuous SDK phrase-list support",
             )
-        if cancelled and cancelled.is_set():
-            raise ProviderError("cancelled", "File transcription cancelled before upload")
+        check_deadline(deadline, cancelled)
         base = safe_endpoint(self.connection.endpoint)
         definition = {
             "locales": self.profile.options.get("languages", ["en-US"]),
@@ -48,16 +54,32 @@ class AzureFileASR:
         headers = {"Ocp-Apim-Subscription-Key": self.secret}
         if self.connection.auth_scheme == "entra":
             headers = {"Authorization": "Bearer " + self.secret}
-        response = await self.client.post(
-            base + "/speechtotext/transcriptions:transcribe",
-            params={"api-version": self.connection.api_version or "2025-10-15"},
-            headers=headers,
-            files={
-                "audio": ("meeting.wav", audio, content_type),
-                "definition": (None, json.dumps(definition), "application/json"),
-            },
-            timeout=max(0.1, deadline - time.monotonic()),
-        )
+        try:
+            response: httpx.Response = await await_with_deadline(
+                self.client.post(
+                    base + "/speechtotext/transcriptions:transcribe",
+                    params={"api-version": self.connection.api_version or "2025-10-15"},
+                    headers=headers,
+                    files={
+                        "audio": ("meeting.wav", audio, content_type),
+                        "definition": (None, json.dumps(definition), "application/json"),
+                    },
+                    timeout=max(0.1, deadline - time.monotonic()),
+                ),
+                deadline=deadline,
+                cancelled=cancelled,
+            )
+        except httpx.TimeoutException:
+            raise ProviderError(
+                "timeout", "The speech provider took too long to respond.", retryable=True
+            ) from None
+        except httpx.RequestError:
+            raise ProviderError(
+                "network",
+                "Couldn't reach the speech provider. Check your connection.",
+                retryable=True,
+            ) from None
+        check_deadline(deadline, cancelled)
         if response.is_error:
             raise http_error(response)
         try:

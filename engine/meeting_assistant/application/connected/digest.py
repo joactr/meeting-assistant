@@ -196,6 +196,7 @@ class DigestService:
     @staticmethod
     def public_run(item: dict[str, Any]) -> dict[str, Any]:
         result = dict(item)
+        result["preview"] = bool(item["preview"])
         for key in ("period_start", "period_end"):
             if isinstance(result.get(key), (int, float)):
                 result[key] = iso(datetime.fromtimestamp(result[key] / 1000, UTC))
@@ -309,6 +310,7 @@ class DigestService:
             for item in all_items(self.workspace, "digest_runs", {"project_id": rule["project_id"]})
             if item.get("state") == "generated"
             and not item.get("preview")
+            and not item.get("manual")
             and self.public_run(item).get("period_end") == rule.get("last_success_boundary")
         ]
         return successes[-1] if successes else None
@@ -343,23 +345,41 @@ class DigestService:
             return await self._run(payload)
 
     async def _run(self, payload: dict[str, Any]) -> dict[str, Any]:
-        rule = existing(self.workspace, "digest_schedules", required(payload, "project_id"))
-        if not rule.get("enabled"):
-            fail(
-                "schedule_disabled", "Enable the project schedule before running a scheduled digest"
-            )
+        project_id = required(payload, "project_id")
+        manual = payload.get("manual") is True
         now = datetime.fromtimestamp(self.workspace.now_ms() / 1000, UTC)
-        due = instant(rule["next_boundary"])
-        if due > now:
-            fail("schedule_not_due", "The next digest boundary has not occurred")
-        end = boundary_for(rule, now)
+        if manual:
+            rule = self.workspace.get("digest_schedules", project_id)
+            if rule is None:
+                rule = self.schedule_save(
+                    {"project_id": project_id, "timezone": "UTC", "enabled": False}
+                )["item"]
+            identity = fingerprint(
+                [rule["id"], "manual", payload.get("idempotency_key") or iso(now)]
+            )
+            end = now
+            catchup = False
+        else:
+            rule = existing(self.workspace, "digest_schedules", project_id)
+            if not rule.get("enabled"):
+                fail(
+                    "schedule_disabled",
+                    "Enable the project schedule before running a scheduled digest",
+                )
+            due = instant(rule["next_boundary"])
+            if due > now:
+                fail("schedule_not_due", "The next digest boundary has not occurred")
+            end = boundary_for(rule, now)
+            identity = fingerprint([rule["id"], iso(end)])
+            catchup = due < end
+        attempt = self.workspace.get("digest_runs", identity)
+        if manual and attempt:
+            end = instant(self.public_run(attempt)["period_end"])
         start = (
             instant(rule["last_success_boundary"])
             if rule.get("last_success_boundary")
             else end - timedelta(days=7)
         )
-        identity = fingerprint([rule["id"], iso(end)])
-        attempt = self.workspace.get("digest_runs", identity)
         if attempt and not payload.get("retry"):
             if (
                 attempt.get("state") == "generation-failed"
@@ -374,7 +394,7 @@ class DigestService:
                 )
         try:
             item = await self._generate(
-                rule, start, end, identity, preview=False, catchup=due < end
+                rule, start, end, identity, preview=False, catchup=catchup, manual=manual
             )
         except Exception as error:
             failed = self.workspace.get("digest_runs", identity)
@@ -391,7 +411,7 @@ class DigestService:
                     failed,
                 )
             raise
-        if item["state"] != "generated":
+        if manual or item["state"] != "generated":
             return {"item": item}
         latest = existing(self.workspace, "digest_schedules", rule["id"])
         if latest["revision"] != rule["revision"]:
@@ -419,19 +439,20 @@ class DigestService:
         *,
         preview: bool,
         catchup: bool,
+        manual: bool = False,
     ) -> dict[str, Any]:
         existing_run = self.workspace.get("digest_runs", identity)
         if existing_run and existing_run.get("state") == "generated":
             return self.public_run(existing_run)
         project = existing(self.workspace, "projects", rule["project_id"])
         previous = self._previous(rule)
-        snapshot = self.snapshot(rule, end)
+        snapshot = self.snapshot(rule, None if manual else end)
         scope = {
             "project_id": rule["project_id"],
         }
         baseline = (
             previous["snapshot"]
-            if previous and previous.get("scope") == scope
+            if previous and previous.get("scope") == scope and "snapshot" in previous
             else self.snapshot(rule, start)
         )
         delta = deterministic_delta(baseline, snapshot, end)
@@ -446,15 +467,14 @@ class DigestService:
                 "schedule_id": rule["id"],
                 "state": "generating",
                 "preview": preview,
+                "manual": manual,
                 "period_start": iso(start),
                 "period_end": iso(end),
                 "catchup": catchup,
                 "run_key": identity,
-                "snapshot": snapshot,
                 "snapshot_hash": fingerprint(snapshot),
-                "scope": {
-                    "project_id": rule["project_id"],
-                },
+                "snapshot": snapshot,
+                "scope": scope,
                 "content": content,
             },
             existing_run,
@@ -632,7 +652,7 @@ class DigestService:
                 continue
             scope = run.get("scope", {"project_id": run["project_id"]})
             current = self.snapshot(scope)
-            old = run["snapshot"]
+            old = run.get("snapshot", {})
             affected = any(
                 key not in current or fingerprint(current[key]) != fingerprint(item)
                 for key, item in old.items()

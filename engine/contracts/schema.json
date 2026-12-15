@@ -2819,6 +2819,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -2831,12 +2843,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -2901,6 +2930,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -2965,6 +3014,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -2977,12 +3038,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3051,6 +3129,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -3112,6 +3210,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "title": "Expected Revision",
           "type": "integer"
@@ -3120,12 +3230,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3190,6 +3317,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -3251,6 +3398,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -3263,12 +3422,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3335,6 +3511,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -3390,6 +3586,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -3402,12 +3610,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3478,6 +3703,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -3536,6 +3781,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -3548,12 +3805,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3618,6 +3892,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -3679,6 +3973,18 @@
           "title": "End",
           "type": "string"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -3691,12 +3997,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3763,6 +4086,21 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
         "start": {
           "title": "Start",
           "type": "string"
@@ -3770,6 +4108,11 @@
         "title": {
           "title": "Title",
           "type": "string"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
         },
         "weekday": {
           "default": 4,
@@ -3831,6 +4174,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -3843,12 +4198,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -3913,6 +4285,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -3970,6 +4362,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -3986,12 +4390,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -4056,6 +4477,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -4120,6 +4561,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -4132,12 +4585,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -4204,6 +4674,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -4216,6 +4706,22 @@
         "connection_id"
       ],
       "title": "CalendarSyncPayload",
+      "type": "object"
+    },
+    "catalog.cancel_download": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "CancelDownload",
       "type": "object"
     },
     "catalog.delete": {
@@ -4381,6 +4887,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -4393,12 +4911,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -4465,6 +5000,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -4474,394 +5029,6 @@
         }
       },
       "title": "ConnectedCapabilitiesPayload",
-      "type": "object"
-    },
-    "consents.create": {
-      "additionalProperties": true,
-      "properties": {
-        "confirm": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Confirm"
-        },
-        "cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cursor"
-        },
-        "file_grant": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "File Grant"
-        },
-        "grant_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Grant Id"
-        },
-        "include_media": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Include Media"
-        },
-        "include_transcript": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Include Transcript"
-        },
-        "limit": {
-          "anyOf": [
-            {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Limit"
-        },
-        "meeting_ids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Meeting Ids"
-        },
-        "passphrase_secret_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Passphrase Secret Ref"
-        },
-        "plain_warning_accepted": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Plain Warning Accepted"
-        },
-        "policy": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Policy"
-        },
-        "recording_enabled": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Recording Enabled"
-        },
-        "recording_notice_acknowledged": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Recording Notice Acknowledged"
-        },
-        "retain_audio": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Retain Audio"
-        },
-        "temporary_decode_consent": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Temporary Decode Consent"
-        }
-      },
-      "title": "CommandPayload",
-      "type": "object"
-    },
-    "consents.delete": {
-      "additionalProperties": true,
-      "properties": {
-        "confirm": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Confirm"
-        },
-        "cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cursor"
-        },
-        "file_grant": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "File Grant"
-        },
-        "grant_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Grant Id"
-        },
-        "include_media": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Include Media"
-        },
-        "include_transcript": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Include Transcript"
-        },
-        "limit": {
-          "anyOf": [
-            {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Limit"
-        },
-        "meeting_ids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Meeting Ids"
-        },
-        "passphrase_secret_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Passphrase Secret Ref"
-        },
-        "plain_warning_accepted": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Plain Warning Accepted"
-        },
-        "policy": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Policy"
-        },
-        "recording_enabled": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Recording Enabled"
-        },
-        "recording_notice_acknowledged": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Recording Notice Acknowledged"
-        },
-        "retain_audio": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Retain Audio"
-        },
-        "temporary_decode_consent": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Temporary Decode Consent"
-        }
-      },
-      "title": "CommandPayload",
       "type": "object"
     },
     "consents.grant": {
@@ -5446,200 +5613,6 @@
       "title": "CommandPayload",
       "type": "object"
     },
-    "consents.update": {
-      "additionalProperties": true,
-      "properties": {
-        "confirm": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Confirm"
-        },
-        "cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Cursor"
-        },
-        "file_grant": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "File Grant"
-        },
-        "grant_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Grant Id"
-        },
-        "include_media": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Include Media"
-        },
-        "include_transcript": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Include Transcript"
-        },
-        "limit": {
-          "anyOf": [
-            {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Limit"
-        },
-        "meeting_ids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Meeting Ids"
-        },
-        "passphrase_secret_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Passphrase Secret Ref"
-        },
-        "plain_warning_accepted": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Plain Warning Accepted"
-        },
-        "policy": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Policy"
-        },
-        "recording_enabled": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Recording Enabled"
-        },
-        "recording_notice_acknowledged": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Recording Notice Acknowledged"
-        },
-        "retain_audio": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Retain Audio"
-        },
-        "temporary_decode_consent": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Temporary Decode Consent"
-        }
-      },
-      "title": "CommandPayload",
-      "type": "object"
-    },
     "delivery.configure": {
       "additionalProperties": true,
       "properties": {
@@ -5684,6 +5657,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -5696,12 +5681,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -5768,9 +5770,29 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
         "transport": {
           "title": "Transport",
           "type": "string"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
         },
         "weekday": {
           "default": 4,
@@ -5830,6 +5852,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -5842,12 +5876,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -5914,6 +5965,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -5969,6 +6040,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -5981,12 +6064,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "meeting_id": {
           "title": "Meeting Id",
@@ -6057,6 +6157,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -6115,6 +6235,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -6131,12 +6263,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -6201,6 +6350,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -6265,6 +6434,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -6277,12 +6458,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -6347,6 +6545,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -6407,6 +6625,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -6423,12 +6653,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -6493,6 +6740,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -6936,6 +7203,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -6952,12 +7231,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7024,6 +7320,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -7086,6 +7402,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7098,12 +7426,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7174,6 +7519,26 @@
           "title": "Run Id",
           "type": "string"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -7233,6 +7598,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7245,12 +7622,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7315,6 +7709,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -7372,6 +7786,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7384,12 +7810,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7456,6 +7899,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -7511,6 +7974,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7523,12 +7998,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7597,6 +8089,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -7657,6 +8169,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7669,12 +8193,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7743,6 +8284,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -7803,6 +8364,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7815,12 +8388,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -7889,6 +8479,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -7949,6 +8559,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -7961,12 +8583,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -8037,9 +8676,29 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
         "timezone": {
           "title": "Timezone",
           "type": "string"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
         },
         "weekday": {
           "default": 4,
@@ -10168,6 +10827,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -10180,12 +10851,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -10250,6 +10938,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -10310,6 +11018,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -10326,12 +11046,29 @@
           "title": "Flow Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -10396,6 +11133,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -10456,6 +11213,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -10472,12 +11241,29 @@
           "title": "Flow Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -10542,6 +11328,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -10602,6 +11408,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "title": "Expected Revision",
           "type": "integer"
@@ -10610,12 +11428,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -10680,6 +11515,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -10741,6 +11596,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -10753,12 +11620,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -10825,6 +11709,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -10880,6 +11784,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -10892,12 +11808,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -10968,6 +11901,26 @@
           "title": "Secret Ref",
           "type": "string"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -11034,6 +11987,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -11046,12 +12011,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -11122,6 +12104,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -11182,6 +12184,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -11198,12 +12212,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -11268,6 +12299,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -11328,6 +12379,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -11344,12 +12407,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -11416,6 +12496,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -11474,6 +12574,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -11490,12 +12602,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -11566,6 +12695,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -11629,6 +12778,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -11641,12 +12802,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -11711,6 +12889,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -17245,6 +18443,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -17261,12 +18471,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -17333,6 +18560,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -17345,6 +18592,201 @@
         "id"
       ],
       "title": "MinutesApprovePayload",
+      "type": "object"
+    },
+    "minutes.discard": {
+      "additionalProperties": true,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "apply": {
+          "default": false,
+          "title": "Apply",
+          "type": "boolean"
+        },
+        "assignees": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assignees",
+          "type": "array"
+        },
+        "authorize_duplicate_risk": {
+          "default": false,
+          "title": "Authorize Duplicate Risk",
+          "type": "boolean"
+        },
+        "calendar_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Calendar Ids",
+          "type": "array"
+        },
+        "create_distinct": {
+          "default": false,
+          "title": "Create Distinct",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
+        },
+        "priority": {
+          "default": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "profile_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile Id"
+        },
+        "project_mapping": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Project Mapping",
+          "type": "object"
+        },
+        "read": {
+          "default": false,
+          "title": "Read",
+          "type": "boolean"
+        },
+        "recipients": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Recipients",
+          "type": "array"
+        },
+        "reminder_minutes": {
+          "default": 5,
+          "maximum": 1440,
+          "minimum": 0,
+          "title": "Reminder Minutes",
+          "type": "integer"
+        },
+        "reminders_enabled": {
+          "default": false,
+          "title": "Reminders Enabled",
+          "type": "boolean"
+        },
+        "repositories": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Repositories",
+          "type": "array"
+        },
+        "retry": {
+          "default": false,
+          "title": "Retry",
+          "type": "boolean"
+        },
+        "reviewed": {
+          "default": false,
+          "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
+        "weekday": {
+          "default": 4,
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Weekday",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "MinutesDiscardPayload",
       "type": "object"
     },
     "minutes.edit": {
@@ -17391,9 +18833,33 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "title": "Expected Revision",
           "type": "integer"
+        },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
         },
         "labels": {
           "items": {
@@ -17401,6 +18867,11 @@
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "meeting_id": {
           "title": "Meeting Id",
@@ -17471,6 +18942,21 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
         "sections": {
           "items": {
             "additionalProperties": true,
@@ -17478,6 +18964,11 @@
           },
           "title": "Sections",
           "type": "array"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
         },
         "weekday": {
           "default": 4,
@@ -17539,6 +19030,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -17551,12 +19054,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "meeting_id": {
           "title": "Meeting Id",
@@ -17627,6 +19147,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -17685,6 +19225,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -17697,12 +19249,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "meeting_id": {
           "title": "Meeting Id",
@@ -17777,6 +19346,26 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
         "weekday": {
           "default": 4,
           "maximum": 6,
@@ -17790,6 +19379,199 @@
         "note_revision"
       ],
       "title": "MinutesPreparePayload",
+      "type": "object"
+    },
+    "minutes.restore": {
+      "additionalProperties": true,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "apply": {
+          "default": false,
+          "title": "Apply",
+          "type": "boolean"
+        },
+        "assignees": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assignees",
+          "type": "array"
+        },
+        "authorize_duplicate_risk": {
+          "default": false,
+          "title": "Authorize Duplicate Risk",
+          "type": "boolean"
+        },
+        "calendar_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Calendar Ids",
+          "type": "array"
+        },
+        "create_distinct": {
+          "default": false,
+          "title": "Create Distinct",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
+        },
+        "meeting_id": {
+          "title": "Meeting Id",
+          "type": "string"
+        },
+        "priority": {
+          "default": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "profile_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile Id"
+        },
+        "project_mapping": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Project Mapping",
+          "type": "object"
+        },
+        "read": {
+          "default": false,
+          "title": "Read",
+          "type": "boolean"
+        },
+        "recipients": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Recipients",
+          "type": "array"
+        },
+        "reminder_minutes": {
+          "default": 5,
+          "maximum": 1440,
+          "minimum": 0,
+          "title": "Reminder Minutes",
+          "type": "integer"
+        },
+        "reminders_enabled": {
+          "default": false,
+          "title": "Reminders Enabled",
+          "type": "boolean"
+        },
+        "repositories": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Repositories",
+          "type": "array"
+        },
+        "retry": {
+          "default": false,
+          "title": "Retry",
+          "type": "boolean"
+        },
+        "reviewed": {
+          "default": false,
+          "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
+        },
+        "version_id": {
+          "title": "Version Id",
+          "type": "string"
+        },
+        "weekday": {
+          "default": 4,
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Weekday",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "meeting_id",
+        "version_id"
+      ],
+      "title": "MinutesRestorePayload",
       "type": "object"
     },
     "moments.create": {
@@ -18612,6 +20394,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -18624,12 +20418,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "meeting_id": {
           "title": "Meeting Id",
@@ -18698,6 +20509,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -18766,6 +20597,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -18778,12 +20621,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "meeting_id": {
           "title": "Meeting Id",
@@ -18852,6 +20712,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -21986,6 +23866,413 @@
       "title": "CommandPayload",
       "type": "object"
     },
+    "resume.add_agenda": {
+      "additionalProperties": true,
+      "properties": {
+        "confirm": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirm"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "file_grant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Grant"
+        },
+        "grant_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grant Id"
+        },
+        "include_media": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Media"
+        },
+        "include_transcript": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Transcript"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "meeting_id": {
+          "title": "Meeting Id",
+          "type": "string"
+        },
+        "meeting_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meeting Ids"
+        },
+        "passphrase_secret_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passphrase Secret Ref"
+        },
+        "plain_warning_accepted": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plain Warning Accepted"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy"
+        },
+        "recording_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recording Enabled"
+        },
+        "recording_notice_acknowledged": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recording Notice Acknowledged"
+        },
+        "retain_audio": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retain Audio"
+        },
+        "temporary_decode_consent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporary Decode Consent"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "meeting_id",
+        "text"
+      ],
+      "title": "ResumeAdd_AgendaPayload",
+      "type": "object"
+    },
+    "resume.get": {
+      "additionalProperties": true,
+      "properties": {
+        "confirm": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirm"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "file_grant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Grant"
+        },
+        "grant_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grant Id"
+        },
+        "include_media": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Media"
+        },
+        "include_transcript": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include Transcript"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "meeting_id": {
+          "title": "Meeting Id",
+          "type": "string"
+        },
+        "meeting_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meeting Ids"
+        },
+        "passphrase_secret_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passphrase Secret Ref"
+        },
+        "plain_warning_accepted": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plain Warning Accepted"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy"
+        },
+        "recording_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recording Enabled"
+        },
+        "recording_notice_acknowledged": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recording Notice Acknowledged"
+        },
+        "retain_audio": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retain Audio"
+        },
+        "temporary_decode_consent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temporary Decode Consent"
+        }
+      },
+      "required": [
+        "meeting_id"
+      ],
+      "title": "ResumeGetPayload",
+      "type": "object"
+    },
     "retention.preview": {
       "additionalProperties": true,
       "properties": {
@@ -23649,6 +25936,11 @@
     "setup.models": {
       "additionalProperties": false,
       "properties": {
+        "accepted_destination": {
+          "default": false,
+          "title": "Accepted Destination",
+          "type": "boolean"
+        },
         "adapter": {
           "maxLength": 100,
           "minLength": 1,
@@ -27012,6 +29304,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -27024,12 +29328,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -27094,6 +29415,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -27151,6 +29492,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "title": "Expected Revision",
           "type": "integer"
@@ -27159,12 +29512,29 @@
           "title": "Id",
           "type": "string"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -27229,6 +29599,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -27290,6 +29680,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -27302,12 +29704,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -27372,6 +29791,26 @@
         "reviewed": {
           "default": false,
           "title": "Reviewed",
+          "type": "boolean"
+        },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
           "type": "boolean"
         },
         "weekday": {
@@ -27429,6 +29868,18 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "expected_minutes_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Minutes Revision"
+        },
         "expected_revision": {
           "anyOf": [
             {
@@ -27441,12 +29892,29 @@
           "default": null,
           "title": "Expected Revision"
         },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
         "labels": {
           "items": {
             "type": "string"
           },
           "title": "Labels",
           "type": "array"
+        },
+        "manual": {
+          "default": false,
+          "title": "Manual",
+          "type": "boolean"
         },
         "priority": {
           "default": 0,
@@ -27513,9 +29981,29 @@
           "title": "Reviewed",
           "type": "boolean"
         },
+        "section_choices": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Choices"
+        },
         "spelling": {
           "title": "Spelling",
           "type": "string"
+        },
+        "upcoming": {
+          "default": false,
+          "title": "Upcoming",
+          "type": "boolean"
         },
         "weekday": {
           "default": 4,
@@ -28663,6 +31151,18 @@
         "type": {
           "title": "Type",
           "type": "string"
+        },
+        "workspace_epoch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workspace Epoch"
         }
       },
       "required": [

@@ -62,7 +62,7 @@ class IssueService:
             not REPOSITORY.fullmatch(repo) for repo in repositories
         ):
             fail("invalid_repository", "Repositories must be explicit owner/name identifiers")
-        api_origin = safe_https(payload.get("api_origin", "https://api.github.com"))
+        api_origin = safe_https(payload.get("api_origin", "https://api.github.com")).rstrip("/")
         if urlsplit(api_origin).path not in ("", "/", "/api/v3"):
             fail("invalid_github_origin", "Enterprise API origin must use the /api/v3 path")
         identity = payload.get("id") or self.workspace.new_id()
@@ -74,6 +74,33 @@ class IssueService:
             )
         if credential_kind == "device":
             required(payload, "client_id")
+            if api_origin != "https://api.github.com":
+                fail(
+                    "credential_origin_mismatch",
+                    "GitHub device OAuth tokens are bound to https://api.github.com",
+                )
+        secret_ref = vault_reference(required(payload, "secret_ref"))
+        prior = self.workspace.get("github_connections", identity)
+        if prior is not None and prior.get("secret_ref") == secret_ref:
+            bound_origin = (prior.get("credential_origin") or prior.get("api_origin") or "").rstrip(
+                "/"
+            )
+            if bound_origin and bound_origin != api_origin:
+                fail(
+                    "credential_origin_mismatch",
+                    "Changing the GitHub API origin requires a new credential issued for that origin",
+                )
+        for other in all_items(self.workspace, "github_connections"):
+            if other["id"] == identity or other.get("secret_ref") != secret_ref:
+                continue
+            other_origin = (other.get("credential_origin") or other.get("api_origin") or "").rstrip(
+                "/"
+            )
+            if other_origin and other_origin != api_origin:
+                fail(
+                    "credential_origin_mismatch",
+                    "This GitHub credential is already bound to a different API origin",
+                )
         item = self.workspace.put(
             "github_connections",
             identity,
@@ -81,8 +108,9 @@ class IssueService:
                 "id": identity,
                 "provider": "github",
                 "client_id": payload.get("client_id"),
-                "secret_ref": vault_reference(required(payload, "secret_ref")),
-                "api_origin": api_origin.rstrip("/"),
+                "secret_ref": secret_ref,
+                "api_origin": api_origin,
+                "credential_origin": api_origin,
                 "repositories": sorted(set(repositories)),
                 "enabled": True,
                 "credential_kind": credential_kind,
@@ -101,17 +129,31 @@ class IssueService:
 
     async def disconnect(self, payload: dict[str, Any]) -> dict[str, Any]:
         connection = existing(self.workspace, "github_connections", required(payload, "id"))
+        secret_ref = connection.get("secret_ref")
         item = self.workspace.put(
             "github_connections",
             connection["id"],
             {"enabled": False},
             expected_revision=required(payload, "expected_revision"),
         )
-        revocation = await native(
-            self.workspace,
-            "oauth.revoke",
-            {"secret_ref": connection["secret_ref"], "provider": "github"},
+        revocation = (
+            await native(
+                self.workspace,
+                "oauth.revoke",
+                {"secret_ref": secret_ref, "provider": "github"},
+            )
+            if secret_ref
+            else None
         )
+        if secret_ref:
+            item = self.workspace.put(
+                "github_connections",
+                connection["id"],
+                {"secret_ref": None},
+                expected_revision=item["revision"],
+            )
+            if secret_ref.startswith("credential:"):
+                await self.workspace.delete_secret(secret_ref)
         return {
             "item": {key: value for key, value in item.items() if key != "secret_ref"},
             "revocation": revocation,
@@ -347,7 +389,9 @@ class IssueService:
             return {"item": result}
         except Exception as error:
             details = getattr(error, "details", {}) or {}
-            uncertain = details.get("http_status", 0) >= 500
+            status = details.get("http_status", 0)
+            code = getattr(error, "code", "request_failed")
+            uncertain = status >= 500 or (code == "provider_protocol" and 200 <= status < 300)
             save(
                 self.workspace,
                 "github_operations",
@@ -355,7 +399,14 @@ class IssueService:
                 {
                     **operation,
                     "state": "unknown" if uncertain else "failed",
-                    "error_code": getattr(error, "code", "request_failed"),
+                    "error_code": code,
+                    **(
+                        {
+                            "uncertainty": "The provider returned an unreadable acknowledgement; do not blindly resend."
+                        }
+                        if uncertain
+                        else {}
+                    ),
                 },
                 operation,
             )

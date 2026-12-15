@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import difflib
-import json
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -129,6 +127,9 @@ class NotesService:
             ):
                 fail("invalid_notes", "Blocks require unique stable IDs and Markdown text")
             ids.add(identity)
+            existing_note = self.workspace.get("notes", identity)
+            if existing_note is not None and existing_note.get("meeting_id") != meeting_id:
+                fail("note_ownership_conflict", "Note block ID belongs to another meeting")
             if len(block.get("body", "")) > 200000:
                 fail("note_too_large", "One note block is limited to 200,000 characters")
             anchor = block.get("anchor")
@@ -208,6 +209,12 @@ class NotesService:
             and payload["transcript_revision"] != inputs["transcript_revision"]
         ):
             fail("revision_conflict", "The active transcript revision changed")
+        initial_approved = self.workspace.get("minutes_approved", meeting_id)
+        expected_minutes_revision = (
+            payload["expected_minutes_revision"]
+            if "expected_minutes_revision" in payload
+            else (initial_approved or {}).get("revision")
+        )
         outline = inputs["notes"] or [
             {"id": section["id"], "heading": section["title"], "body": ""}
             for section in MINUTES_OUTLINE
@@ -364,13 +371,17 @@ class NotesService:
                 }
             )
         input_hash = fingerprint(inputs)
-        previous = self.workspace.get("minutes_approved", meeting_id)
-        before = json.dumps(
-            (previous or {}).get("sections", []), ensure_ascii=False, indent=2
-        ).splitlines()
-        after = json.dumps(sections, ensure_ascii=False, indent=2).splitlines()
+        current_approved = self.workspace.get("minutes_approved", meeting_id)
         identity = self.workspace.new_id()
         stale = fingerprint(self.inputs(meeting_id)) != input_hash
+        in_flight_changed = (current_approved or {}).get("revision") != expected_minutes_revision
+        has_manual = self._has_manual_edits(current_approved)
+        requires_review = bool(current_approved is not None and (has_manual or in_flight_changed))
+        review_reason = (
+            "in_flight_edit"
+            if in_flight_changed and current_approved is not None
+            else ("manual_edits" if has_manual else None)
+        )
         item = save(
             self.workspace,
             "minutes_candidates",
@@ -380,6 +391,8 @@ class NotesService:
                 "meeting_id": meeting_id,
                 "state": "candidate",
                 "stale": stale,
+                "requires_review": requires_review,
+                "review_reason": review_reason,
                 "input_fingerprint": input_hash,
                 "input_revisions": {
                     "notes": inputs["note_revision"],
@@ -389,28 +402,189 @@ class NotesService:
                 "conflicts": conflicts,
                 "generation": generation,
                 "language": inputs["language"],
-                "approved_base_revision": (previous or {}).get("revision"),
-                "diff": "\n".join(
-                    difflib.unified_diff(
-                        before, after, fromfile="approved", tofile="candidate", lineterm=""
-                    )
-                ),
+                "approved_base_revision": (current_approved or {}).get("revision"),
             },
         )
-        # No review step: the new minutes replace the current ones straight away.
+        if requires_review:
+            return {
+                "item": current_approved,
+                "candidate": {
+                    **item,
+                    "section_diffs": self._build_section_diffs(current_approved, sections),
+                },
+                "requires_review": True,
+                "review_reason": review_reason,
+                "approved": False,
+            }
         return self.approve({"id": item["id"], "expected_revision": item["approved_base_revision"]})
+
+    def _manual_section_ids(
+        self, approved: dict[str, Any] | None, *, workspace: Workspace | None = None
+    ) -> set[str]:
+        if not approved:
+            return set()
+        store = workspace or self.workspace
+        origin_id = approved.get("candidate_id")
+        origin = store.get("minutes_candidates", origin_id) if origin_id else None
+        origin_by_id = {section["id"]: section for section in (origin or {}).get("sections", [])}
+        manual: set[str] = set()
+        for section in approved.get("sections", []):
+            if not section.get("manually_edited"):
+                continue
+            original = origin_by_id.get(section["id"])
+            if original is not None:
+                if section.get("title") != original.get("title") or section.get(
+                    "text"
+                ) != original.get("text"):
+                    manual.add(section["id"])
+            else:
+                manual.add(section["id"])
+        return manual
+
+    def _has_manual_edits(
+        self, approved: dict[str, Any] | None, *, workspace: Workspace | None = None
+    ) -> bool:
+        if not approved:
+            return False
+        store = workspace or self.workspace
+        if self._manual_section_ids(approved, workspace=store):
+            return True
+        if approved.get("manually_edited"):
+            origin_id = approved.get("candidate_id")
+            origin = store.get("minutes_candidates", origin_id) if origin_id else None
+            return origin is None
+        return False
+
+    def _build_section_diffs(
+        self,
+        approved: dict[str, Any] | None,
+        candidate_sections: list[dict[str, Any]],
+        *,
+        workspace: Workspace | None = None,
+    ) -> list[dict[str, Any]]:
+        store = workspace or self.workspace
+        approved_sections = (approved or {}).get("sections", [])
+        approved_by_id = {section["id"]: section for section in approved_sections}
+        candidate_by_id = {section["id"]: section for section in candidate_sections}
+        manual_ids = self._manual_section_ids(approved, workspace=store)
+        ordered_ids: list[str] = [section["id"] for section in candidate_sections]
+        for section in approved_sections:
+            if section["id"] not in candidate_by_id:
+                ordered_ids.append(section["id"])
+        diffs: list[dict[str, Any]] = []
+        for section_id in ordered_ids:
+            current = approved_by_id.get(section_id)
+            proposed = candidate_by_id.get(section_id)
+            manually_edited = section_id in manual_ids
+            changed = (
+                current is None
+                or proposed is None
+                or current.get("title") != proposed.get("title")
+                or current.get("text") != proposed.get("text")
+            )
+            default_choice = (
+                "keep"
+                if (manually_edited and current is not None)
+                else ("candidate" if proposed is not None else "keep")
+            )
+            diffs.append(
+                {
+                    "id": section_id,
+                    "title": (proposed or current or {}).get("title", ""),
+                    "current_title": current.get("title") if current else None,
+                    "current_text": current.get("text") if current else None,
+                    "candidate_title": proposed.get("title") if proposed else None,
+                    "candidate_text": proposed.get("text") if proposed else None,
+                    "manually_edited": manually_edited,
+                    "changed": changed,
+                    "default_choice": default_choice,
+                }
+            )
+        return diffs
+
+    def _snapshot_version(
+        self, workspace: Workspace, approved: dict[str, Any], *, reason: str
+    ) -> dict[str, Any]:
+        version_id = workspace.new_id()
+        return save(
+            workspace,
+            "minutes_versions",
+            version_id,
+            {
+                "id": version_id,
+                "meeting_id": approved["meeting_id"],
+                "state": "saved",
+                "reason": reason,
+                "approved_revision": approved["revision"],
+                "manually_edited": self._has_manual_edits(approved, workspace=workspace),
+                "sections": approved.get("sections", []),
+                "conflicts": approved.get("conflicts", []),
+                "generation": approved.get("generation"),
+                "language": approved.get("language"),
+                "input_fingerprint": approved.get("input_fingerprint"),
+                "input_revisions": approved.get("input_revisions"),
+                "candidate_id": approved.get("candidate_id"),
+                "source_updated_at": approved.get("updated_at"),
+            },
+        )
 
     def approve(self, payload: dict[str, Any]) -> dict[str, Any]:
         candidate = existing(self.workspace, "minutes_candidates", required(payload, "id"))
+        if candidate.get("state") == "discarded":
+            fail("invalid_state", "Discarded minutes draft cannot be approved")
         meeting_id = candidate["meeting_id"]
         if fingerprint(self.inputs(meeting_id)) != candidate["input_fingerprint"]:
             fail("stale_candidate", "Minutes evidence changed; regenerate before approving")
-        approved = self.workspace.get("minutes_approved", meeting_id)
+        choices: dict[str, str] | None = payload.get("section_choices")
+        if choices and any(value not in ("keep", "candidate") for value in choices.values()):
+            fail("invalid_input", "section_choices must map section IDs to keep or candidate")
         expected = payload.get("expected_revision")
-        if expected != ((approved or {}).get("revision")):
-            fail("revision_conflict", "Approved minutes changed while this draft was reviewed")
 
-        def commit(workspace: Workspace) -> dict[str, Any]:
+        def commit(workspace: Workspace) -> tuple[dict[str, Any], str | None]:
+            approved = workspace.get("minutes_approved", meeting_id)
+            if expected != ((approved or {}).get("revision")):
+                fail(
+                    "revision_conflict",
+                    "Approved minutes changed while this draft was reviewed",
+                    current_revision=(approved or {}).get("revision"),
+                )
+            candidate_sections = candidate.get("sections", [])
+            if approved is not None and (
+                choices is not None or self._has_manual_edits(approved, workspace=workspace)
+            ):
+                approved_sections = approved.get("sections", [])
+                approved_by_id = {section["id"]: section for section in approved_sections}
+                candidate_by_id = {section["id"]: section for section in candidate_sections}
+                manual_ids = self._manual_section_ids(approved, workspace=workspace)
+                ordered_ids: list[str] = [section["id"] for section in candidate_sections]
+                for section in approved_sections:
+                    if section["id"] not in candidate_by_id:
+                        ordered_ids.append(section["id"])
+                selected = choices or {}
+                merged_sections: list[dict[str, Any]] = []
+                for section_id in ordered_ids:
+                    choice = selected.get(section_id)
+                    if choice is None:
+                        choice = (
+                            "keep"
+                            if (section_id in manual_ids and section_id in approved_by_id)
+                            else ("candidate" if section_id in candidate_by_id else "keep")
+                        )
+                    if choice == "keep" and section_id in approved_by_id:
+                        merged_sections.append(approved_by_id[section_id])
+                    elif section_id in candidate_by_id:
+                        merged_sections.append(
+                            {**candidate_by_id[section_id], "manually_edited": False}
+                        )
+            else:
+                merged_sections = candidate_sections
+            previous_version_id: str | None = None
+            if approved is not None:
+                previous_version = self._snapshot_version(
+                    workspace, approved, reason="before_replace"
+                )
+                previous_version_id = previous_version["id"]
+            merged_manual = any(bool(section.get("manually_edited")) for section in merged_sections)
             item = workspace.put(
                 "minutes_approved",
                 meeting_id,
@@ -419,6 +593,10 @@ class NotesService:
                     "id": meeting_id,
                     "candidate_id": candidate["id"],
                     "state": "approved",
+                    "stale": False,
+                    "sections": merged_sections,
+                    "manually_edited": merged_manual,
+                    "previous_version_id": previous_version_id,
                 },
                 expected_revision=expected,
             )
@@ -429,44 +607,173 @@ class NotesService:
                 {**candidate, "state": "approved"},
                 candidate,
             )
-            return item
+            return item, previous_version_id
 
-        return {"item": self.workspace.atomic(commit)}
+        item, previous_version_id = self.workspace.atomic(commit)
+        return {
+            "item": item,
+            "previous_version_id": previous_version_id,
+            "requires_review": False,
+            "approved": True,
+        }
 
     def edit(self, payload: dict[str, Any]) -> dict[str, Any]:
-        approved = existing(self.workspace, "minutes_approved", required(payload, "meeting_id"))
+        meeting_id = required(payload, "meeting_id")
         sections = required(payload, "sections")
-        known = {section["id"] for section in approved["sections"]}
-        if {section.get("id") for section in sections} != known:
-            fail(
-                "invalid_minutes_edit",
-                "Editing approved sections must retain their stable IDs and provenance",
+        expected = required(payload, "expected_revision")
+
+        def commit(workspace: Workspace) -> tuple[dict[str, Any], str | None]:
+            approved = existing(workspace, "minutes_approved", meeting_id)
+            if expected != approved["revision"]:
+                fail(
+                    "revision_conflict",
+                    "Approved minutes changed before your edit was saved",
+                    current_revision=approved["revision"],
+                )
+            known = {section["id"] for section in approved["sections"]}
+            if {section.get("id") for section in sections} != known:
+                fail(
+                    "invalid_minutes_edit",
+                    "Editing approved sections must retain their stable IDs and provenance",
+                )
+            by_id = {section["id"]: section for section in approved["sections"]}
+            prev_manual_ids = self._manual_section_ids(approved, workspace=workspace)
+            edited: list[dict[str, Any]] = []
+            any_changed = False
+            for section in sections:
+                previous = by_id[section["id"]]
+                new_title = section.get("title", previous.get("title"))
+                new_text = str(required(section, "text"))
+                changed = new_title != previous.get("title") or new_text != previous.get("text")
+                if changed:
+                    any_changed = True
+                edited.append(
+                    {
+                        **previous,
+                        "title": new_title,
+                        "text": new_text,
+                        "manually_edited": changed or (section["id"] in prev_manual_ids),
+                    }
+                )
+            previous_version_id = approved.get("previous_version_id")
+            if any_changed:
+                snapshot = self._snapshot_version(workspace, approved, reason="before_edit")
+                previous_version_id = snapshot["id"]
+            item = workspace.put(
+                "minutes_approved",
+                approved["id"],
+                {
+                    **approved,
+                    "sections": edited,
+                    "manually_edited": any(
+                        bool(section.get("manually_edited")) for section in edited
+                    ),
+                    "previous_version_id": previous_version_id,
+                },
+                expected_revision=expected,
             )
-        by_id = {section["id"]: section for section in approved["sections"]}
-        edited = [
-            {
-                **by_id[section["id"]],
-                "title": section.get("title", by_id[section["id"]].get("title")),
-                "text": str(required(section, "text")),
-                "manually_edited": True,
-            }
-            for section in sections
-        ]
-        item = self.workspace.put(
-            "minutes_approved",
-            approved["id"],
-            {**approved, "sections": edited, "manually_edited": True},
-            expected_revision=required(payload, "expected_revision"),
+            return item, previous_version_id if any_changed else None
+
+        item, previous_version_id = self.workspace.atomic(commit)
+        return {"item": item, "previous_version_id": previous_version_id}
+
+    def restore(self, payload: dict[str, Any]) -> dict[str, Any]:
+        meeting_id = required(payload, "meeting_id")
+        version_id = required(payload, "version_id")
+        expected = required(payload, "expected_revision")
+
+        def commit(workspace: Workspace) -> tuple[dict[str, Any], str | None]:
+            version = existing(workspace, "minutes_versions", version_id)
+            if version.get("meeting_id") != meeting_id:
+                fail("not_found", "The requested minutes version does not belong to this meeting")
+            approved = workspace.get("minutes_approved", meeting_id)
+            if expected != ((approved or {}).get("revision")):
+                fail(
+                    "revision_conflict",
+                    "Approved minutes changed before restoring this version",
+                    current_revision=(approved or {}).get("revision"),
+                )
+            previous_version_id: str | None = None
+            if approved is not None:
+                snapshot = self._snapshot_version(workspace, approved, reason="before_restore")
+                previous_version_id = snapshot["id"]
+            restored_sections = version.get("sections", [])
+            stale = bool(
+                version.get("input_fingerprint")
+                and fingerprint(self.inputs(meeting_id)) != version.get("input_fingerprint")
+            )
+            item = workspace.put(
+                "minutes_approved",
+                meeting_id,
+                {
+                    "id": meeting_id,
+                    "meeting_id": meeting_id,
+                    "state": "approved",
+                    "stale": stale,
+                    "sections": restored_sections,
+                    "conflicts": version.get("conflicts", []),
+                    "generation": version.get("generation"),
+                    "language": version.get("language"),
+                    "input_fingerprint": version.get("input_fingerprint"),
+                    "input_revisions": version.get("input_revisions"),
+                    "candidate_id": version.get("candidate_id"),
+                    "manually_edited": bool(version.get("manually_edited")),
+                    "restored_from_version_id": version["id"],
+                    "previous_version_id": previous_version_id,
+                },
+                expected_revision=expected,
+            )
+            return item, previous_version_id
+
+        item, previous_version_id = self.workspace.atomic(commit)
+        return {
+            "item": item,
+            "restored_version_id": version_id,
+            "previous_version_id": previous_version_id,
+        }
+
+    def discard(self, payload: dict[str, Any]) -> dict[str, Any]:
+        candidate = existing(self.workspace, "minutes_candidates", required(payload, "id"))
+        if candidate.get("state") == "approved":
+            fail("invalid_state", "Approved minutes draft cannot be discarded")
+        updated = save(
+            self.workspace,
+            "minutes_candidates",
+            candidate["id"],
+            {**candidate, "state": "discarded"},
+            candidate,
         )
-        return {"item": item}
+        return {"item": updated}
 
     def minutes(self, payload: dict[str, Any]) -> dict[str, Any]:
         meeting_id = required(payload, "meeting_id")
-        return {
-            "item": self.workspace.get("minutes_approved", meeting_id),
-            "candidates": all_items(
-                self.workspace, "minutes_candidates", {"meeting_id": meeting_id}
+        approved = self.workspace.get("minutes_approved", meeting_id)
+        candidates = all_items(self.workspace, "minutes_candidates", {"meeting_id": meeting_id})
+        versions = all_items(self.workspace, "minutes_versions", {"meeting_id": meeting_id})
+        versions.sort(
+            key=lambda entry: (
+                entry.get("created_at", 0),
+                entry.get("approved_revision", 0),
+                entry["id"],
             ),
+            reverse=True,
+        )
+        # Resolving the newest draft must not bring an older generation back for review.
+        latest = max(
+            candidates, key=lambda entry: (entry.get("created_at", 0), entry["id"]), default=None
+        )
+        pending_candidate = None
+        if latest and latest.get("state") == "candidate" and not latest.get("stale"):
+            pending_candidate = {
+                **latest,
+                "approved_base_revision": (approved or {}).get("revision"),
+                "section_diffs": self._build_section_diffs(approved, latest.get("sections", [])),
+            }
+        return {
+            "item": approved,
+            "candidates": candidates,
+            "pending_candidate": pending_candidate,
+            "versions": versions,
         }
 
     def invalidate(self, meeting_id: str) -> None:

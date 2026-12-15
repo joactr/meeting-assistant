@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ...domain.errors import require
+from ...domain.errors import AppError, require
 from ...domain.model import new_id, now_ms
 from ...infrastructure.providers.contracts import (
     Connection,
     ModelProfile,
     ProviderError,
+    destination_for,
+    endpoint_origin,
     is_loopback,
     normalize_endpoint,
 )
 from ...infrastructure.providers.llm import http_message
 from ...infrastructure.providers.registry import DESCRIPTORS, resolve_capabilities
 from ...infrastructure.workers.models import FAMILIES
+from ..connected.common import all_items, privacy_guard
 from ..routing import task_policy
-from .policies import connection_value, profile_value
+from .policies import canonical_connection_fields, connection_value, profile_value
 from .service import InferenceService
 
 if TYPE_CHECKING:
@@ -36,6 +40,12 @@ FIXED_ENDPOINTS = {
 BEARER_LISTING = {"openai", "openrouter", "openai-compatible"}
 LOCAL_ROLES = ("asr", "diarization", "embeddings")
 ADAPTERS = {family: adapter for adapter, family in FAMILIES.items()}
+
+
+def is_ollama_cloud_model(model: str) -> bool:
+    """True when an Ollama model name routes to Ollama's remote cloud service."""
+    lower = model.strip().lower()
+    return lower == "cloud" or lower.endswith((":cloud", "-cloud")) or lower.endswith("cloud")
 
 
 def ensure(
@@ -59,11 +69,20 @@ def provision_local(
     if role not in LOCAL_ROLES or adapter is None:
         return None
     with w.transaction():
+        local_endpoint = "local://" + adapter
         connection = ensure(
             w,
             "provider_connections",
-            {"adapter_id": adapter, "endpoint": "local://" + adapter},
-            {"display_name": adapter, "auth_kind": "none", "declared_execution": "local"},
+            {"adapter_id": adapter, "endpoint": local_endpoint},
+            canonical_connection_fields(
+                {
+                    "adapter_id": adapter,
+                    "endpoint": local_endpoint,
+                    "display_name": adapter,
+                    "auth_kind": "none",
+                    "declared_execution": "local",
+                }
+            ),
         )
         profile = ensure(
             w,
@@ -153,12 +172,158 @@ async def setup_models(
     )
     if not base:
         raise ProviderError("invalid_input", "This provider needs an endpoint")
-    base = normalize_endpoint(base)
+    try:
+        base = normalize_endpoint(base)
+    except AppError as exc:
+        raise ProviderError("invalid_input", exc.message) from None
+    loopback = is_loopback(base)
+    accepted_destination = p.get("accepted_destination") is True
+    destination = destination_for(base, adapter=adapter)
+
+    def has_active_consent() -> bool:
+        return any(
+            c["destination_fingerprint"] == destination and c.get("revoked_at") is None
+            for c in all_items(w, "consents")
+        )
+
+    if not loopback:
+        privacy_guard(w)
+        if not has_active_consent():
+            require(
+                accepted_destination,
+                "consent_required",
+                "Explicit consent for this destination is required before listing models.",
+                status=403,
+                details={
+                    "destination_fingerprint": destination,
+                    "data_classes": ["model_listing"],
+                    "scope": "workspace",
+                },
+            )
     headers: dict[str, str] = {}
+    bind_connection = False
     if adapter != "ollama":
-        if not p.get("secret_ref"):
+        secret_ref = p.get("secret_ref")
+        if not secret_ref:
             raise ProviderError("invalid_input", "Store an API key to list models")
-        headers["Authorization"] = f"Bearer {await w.resolve_secret(p['secret_ref'])}"
+        requested_origin = endpoint_origin(base)
+        connections = all_items(w, "provider_connections")
+        bound_rows = [row for row in connections if row.get("secret_ref") == secret_ref]
+        if bound_rows:
+            bound_to_requested = any(
+                row.get("adapter_id") == adapter
+                and row.get("endpoint")
+                and endpoint_origin(row["endpoint"]) == requested_origin
+                for row in bound_rows
+            )
+            if not bound_to_requested:
+                raise ProviderError(
+                    "permission",
+                    "This API key reference is already bound to a different endpoint.",
+                )
+        elif not loopback and not accepted_destination:
+            raise ProviderError(
+                "permission",
+                "This API key reference is not bound to a saved connection for this endpoint.",
+            )
+        else:
+            bind_connection = True
+        if not loopback and accepted_destination:
+            with w.transaction():
+                if not has_active_consent():
+                    w.put(
+                        "consents",
+                        new_id(),
+                        {
+                            "purpose": "model_listing",
+                            "destination_fingerprint": destination,
+                            "data_classes": ["model_listing"],
+                            "scope": "workspace",
+                            "accepted_at": now_ms(),
+                        },
+                    )
+                if bind_connection:
+                    existing_connection = next(
+                        (
+                            row
+                            for row in connections
+                            if row.get("adapter_id") == adapter and row.get("endpoint") == base
+                        ),
+                        None,
+                    )
+                    ensure(
+                        w,
+                        "provider_connections",
+                        {"adapter_id": adapter, "endpoint": base},
+                        canonical_connection_fields(
+                            {
+                                "adapter_id": adapter,
+                                "endpoint": base,
+                                "display_name": adapter,
+                                "declared_execution": "remote",
+                                "enabled": True,
+                                "auth_kind": "bearer",
+                                "secret_ref": secret_ref,
+                            },
+                            existing=existing_connection,
+                        ),
+                    )
+        elif bind_connection and loopback:
+            with w.transaction():
+                existing_connection = next(
+                    (
+                        row
+                        for row in connections
+                        if row.get("adapter_id") == adapter and row.get("endpoint") == base
+                    ),
+                    None,
+                )
+                ensure(
+                    w,
+                    "provider_connections",
+                    {"adapter_id": adapter, "endpoint": base},
+                    canonical_connection_fields(
+                        {
+                            "adapter_id": adapter,
+                            "endpoint": base,
+                            "display_name": adapter,
+                            "declared_execution": "local",
+                            "enabled": True,
+                            "auth_kind": "bearer",
+                            "secret_ref": secret_ref,
+                        },
+                        existing=existing_connection,
+                    ),
+                )
+        headers["Authorization"] = f"Bearer {await w.resolve_secret(secret_ref)}"
+        if not loopback:
+            privacy_guard(w)
+            if not has_active_consent():
+                require(
+                    False,
+                    "consent_required",
+                    "Explicit consent for this destination is required before listing models.",
+                    status=403,
+                    details={
+                        "destination_fingerprint": destination,
+                        "data_classes": ["model_listing"],
+                        "scope": "workspace",
+                    },
+                )
+    elif not loopback and accepted_destination:
+        with w.transaction():
+            if not has_active_consent():
+                w.put(
+                    "consents",
+                    new_id(),
+                    {
+                        "purpose": "model_listing",
+                        "destination_fingerprint": destination,
+                        "data_classes": ["model_listing"],
+                        "scope": "workspace",
+                        "accepted_at": now_ms(),
+                    },
+                )
     url = base.rstrip("/") + ("/api/tags" if adapter == "ollama" else "/models")
     try:
         response = await service.registry.client.get(url, headers=headers, timeout=10.0)
@@ -188,7 +353,7 @@ async def setup_models(
     return {"items": items}
 
 
-def setup_llm(w: Workspace, p: dict[str, Any]) -> dict[str, Any]:
+def setup_llm(w: Workspace, p: dict[str, Any]) -> dict[str, Any] | Awaitable[dict[str, Any]]:
     adapter = p["adapter"]
     if not any(d["id"] == adapter and "llm" in d["roles"] for d in DESCRIPTORS):
         raise ProviderError("invalid_input", "Choose a supported AI provider")
@@ -198,23 +363,45 @@ def setup_llm(w: Workspace, p: dict[str, Any]) -> dict[str, Any]:
         raise ProviderError("invalid_input", "This provider needs an endpoint")
     endpoint = normalize_endpoint(endpoint)
     loopback = is_loopback(endpoint)
-    # Ollama also serves cloud models (`*:cloud`, `*-cloud`) that leave this machine.
-    ollama_local = adapter == "ollama" and loopback and not p["model"].endswith("cloud")
+    # Ollama also serves cloud models (`*:cloud`, `*-cloud`, `*cloud`) that leave this machine.
+    ollama_local = adapter == "ollama" and loopback and not is_ollama_cloud_model(p["model"])
+    replaced_secret_ref: str | None = None
     with w.transaction():
+        existing_connection = next(
+            (
+                row
+                for row in w.list("provider_connections")
+                if row.get("adapter_id") == adapter and row.get("endpoint") == endpoint
+            ),
+            None,
+        )
+        if (
+            existing_connection
+            and p.get("secret_ref")
+            and existing_connection.get("secret_ref")
+            and existing_connection["secret_ref"] != p["secret_ref"]
+        ):
+            replaced_secret_ref = existing_connection["secret_ref"]
         connection = ensure(
             w,
             "provider_connections",
             {"adapter_id": adapter, "endpoint": endpoint},
-            {
-                "display_name": adapter,
-                "declared_execution": "local" if loopback else "remote",
-                # A payload without a key keeps the saved one.
-                **(
-                    {"auth_kind": "bearer", "secret_ref": p["secret_ref"]}
-                    if p.get("secret_ref")
-                    else {}
-                ),
-            },
+            canonical_connection_fields(
+                {
+                    "adapter_id": adapter,
+                    "endpoint": endpoint,
+                    "display_name": adapter,
+                    "declared_execution": "local" if loopback else "remote",
+                    "enabled": True,
+                    # A payload without a key keeps the saved one.
+                    **(
+                        {"auth_kind": "bearer", "secret_ref": p["secret_ref"]}
+                        if p.get("secret_ref")
+                        else {}
+                    ),
+                },
+                existing=existing_connection,
+            ),
         )
         profile = ensure(
             w,
@@ -283,4 +470,16 @@ def setup_llm(w: Workspace, p: dict[str, Any]) -> dict[str, Any]:
                         "accepted_at": now_ms(),
                     },
                 )
-    return {"connection_id": connection["id"], "profile_id": profile["id"]}
+    output = {"connection_id": connection["id"], "profile_id": profile["id"]}
+    if replaced_secret_ref:
+        pending = w.schedule_delete_secret(replaced_secret_ref)
+        if pending is not None:
+
+            async def _finish_setup(
+                coro: Awaitable[bool] = pending, res: dict[str, Any] = output
+            ) -> dict[str, Any]:
+                await coro
+                return res
+
+            return _finish_setup()
+    return output

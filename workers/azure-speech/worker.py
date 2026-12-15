@@ -17,6 +17,7 @@ class AzureSpeechRuntime:
         self.sdk, self.np = speechsdk, np
         self.options = options
         self.recognizer, self.push = None, None
+        self.diarization = False
         self.events = Queue(maxsize=128)
         self.origin, self.revisions, self.stream_id = 0, {}, str(uuid.uuid4())
         self.ack = threading.Event()
@@ -42,13 +43,40 @@ class AzureSpeechRuntime:
             "cancellation": {"flush": True, "cooperative": True},
         }
 
-    def _drain(self):
+    def _drain(self, limit=64):
         values = []
-        while True:
+        while len(values) < limit:
             try:
                 values.append(self.events.get_nowait())
             except Empty:
                 return values
+        return values
+
+    def _reset_session(self, *, stop_recognizer=False):
+        recognizer, push, diarization = self.recognizer, self.push, self.diarization
+        self.recognizer, self.push = None, None
+        self.diarization = False
+        if push is not None:
+            try:
+                push.close()
+            except Exception:
+                pass
+        if stop_recognizer and recognizer is not None:
+            try:
+                if diarization:
+                    recognizer.stop_transcribing_async().get()
+                else:
+                    recognizer.stop_continuous_recognition_async().get()
+            except Exception:
+                pass
+        while True:
+            try:
+                self.events.get_nowait()
+            except Empty:
+                break
+        self.started.clear()
+        self.ack.clear()
+        self.start_error = None
 
     def _result(self, event, final):
         result = event.result
@@ -115,83 +143,100 @@ class AzureSpeechRuntime:
         config.request_word_level_timestamps()
         self.origin = int(payload.get("origin_ms", 0))
         rate = int(payload.get("sample_rate", 16000))
-        self.push = self.sdk.audio.PushAudioInputStream(
-            stream_format=self.sdk.audio.AudioStreamFormat(
-                samples_per_second=rate, bits_per_sample=16, channels=1
-            )
-        )
-        audio = self.sdk.audio.AudioConfig(stream=self.push)
-        languages = payload.get("languages", [])
-        continuous = bool(payload.get("continuous_language_detection", False))
-        if len(languages) > (10 if continuous else 4):
-            raise ValueError("Azure language candidate limit exceeded")
-        kwargs = {"speech_config": config, "audio_config": audio}
-        if len(languages) > 1:
-            config.set_property(
-                self.sdk.PropertyId.SpeechServiceConnection_LanguageIdMode,
-                "Continuous" if continuous else "AtStart",
-            )
-            kwargs["auto_detect_source_language_config"] = (
-                self.sdk.languageconfig.AutoDetectSourceLanguageConfig(languages=languages)
-            )
-        elif languages:
-            config.speech_recognition_language = languages[0]
-        if payload.get("diarization"):
-            config.set_property(
-                self.sdk.PropertyId.SpeechServiceResponse_DiarizeIntermediateResults, "true"
-            )
-            self.recognizer = self.sdk.transcription.ConversationTranscriber(**kwargs)
-            self.recognizer.transcribing.connect(lambda e: self._result(e, False))
-            self.recognizer.transcribed.connect(lambda e: self._result(e, True))
-        else:
-            self.recognizer = self.sdk.SpeechRecognizer(**kwargs)
-            self.recognizer.recognizing.connect(lambda e: self._result(e, False))
-            self.recognizer.recognized.connect(lambda e: self._result(e, True))
-        terms = payload.get("vocabulary", [])
-        if len(terms) > 500:
-            raise ValueError("Azure phrase list limit exceeded")
-        if terms:
-            if payload.get("diarization"):
-                raise ValueError(
-                    "This pinned SDK conversation profile does not advertise phrase lists"
-                )
-            grammar = self.sdk.PhraseListGrammar.from_recognizer(self.recognizer)
-            for term in terms:
-                grammar.addPhrase(term)
-            grammar.setWeight(float(payload.get("phrase_weight", 1.0)))
-        self.recognizer.session_stopped.connect(lambda _: self.ack.set())
-        self.started.clear()
-        self.start_error = None
-        self.recognizer.session_started.connect(lambda _: self.started.set())
-
-        def cancelled_event(event):
-            self.start_error = (
-                "auth" if "Authentication" in str(getattr(event, "error_code", "")) else "network"
-            )
-            self.events.put(
-                {
-                    "error": {
-                        "code": self.start_error,
-                        "message": "Azure Speech session cancelled",
-                        "retryable": False,
-                    }
-                }
-            )
-            self.started.set()
-
-        self.recognizer.canceled.connect(cancelled_event)
-        if payload.get("diarization"):
-            self.recognizer.start_transcribing_async().get()
-        else:
-            self.recognizer.start_continuous_recognition_async().get()
-        if not self.started.wait(20):
-            raise TimeoutError("Azure service did not acknowledge stream startup")
-        if self.start_error is not None:
-            from meeting_assistant.infrastructure.workers.runtime import RuntimeFailure
-
-            raise RuntimeFailure(self.start_error, "Azure Speech service rejected stream startup")
         self.diarization = bool(payload.get("diarization"))
-        return {"opened": True, "stream_id": self.stream_id}
+        self.revisions = {}
+        self.stream_id = str(uuid.uuid4())
+        while True:
+            try:
+                self.events.get_nowait()
+            except Empty:
+                break
+        started_sdk = False
+        try:
+            self.push = self.sdk.audio.PushAudioInputStream(
+                stream_format=self.sdk.audio.AudioStreamFormat(
+                    samples_per_second=rate, bits_per_sample=16, channels=1
+                )
+            )
+            audio = self.sdk.audio.AudioConfig(stream=self.push)
+            languages = payload.get("languages", [])
+            continuous = bool(payload.get("continuous_language_detection", False))
+            if len(languages) > (10 if continuous else 4):
+                raise ValueError("Azure language candidate limit exceeded")
+            kwargs = {"speech_config": config, "audio_config": audio}
+            if len(languages) > 1:
+                config.set_property(
+                    self.sdk.PropertyId.SpeechServiceConnection_LanguageIdMode,
+                    "Continuous" if continuous else "AtStart",
+                )
+                kwargs["auto_detect_source_language_config"] = (
+                    self.sdk.languageconfig.AutoDetectSourceLanguageConfig(languages=languages)
+                )
+            elif languages:
+                config.speech_recognition_language = languages[0]
+            if self.diarization:
+                config.set_property(
+                    self.sdk.PropertyId.SpeechServiceResponse_DiarizeIntermediateResults, "true"
+                )
+                self.recognizer = self.sdk.transcription.ConversationTranscriber(**kwargs)
+                self.recognizer.transcribing.connect(lambda e: self._result(e, False))
+                self.recognizer.transcribed.connect(lambda e: self._result(e, True))
+            else:
+                self.recognizer = self.sdk.SpeechRecognizer(**kwargs)
+                self.recognizer.recognizing.connect(lambda e: self._result(e, False))
+                self.recognizer.recognized.connect(lambda e: self._result(e, True))
+            terms = payload.get("vocabulary", [])
+            if len(terms) > 500:
+                raise ValueError("Azure phrase list limit exceeded")
+            if terms:
+                if self.diarization:
+                    raise ValueError(
+                        "This pinned SDK conversation profile does not advertise phrase lists"
+                    )
+                grammar = self.sdk.PhraseListGrammar.from_recognizer(self.recognizer)
+                for term in terms:
+                    grammar.addPhrase(term)
+                grammar.setWeight(float(payload.get("phrase_weight", 1.0)))
+            self.recognizer.session_stopped.connect(lambda _: self.ack.set())
+            self.started.clear()
+            self.start_error = None
+            self.recognizer.session_started.connect(lambda _: self.started.set())
+
+            def cancelled_event(event):
+                self.start_error = (
+                    "auth"
+                    if "Authentication" in str(getattr(event, "error_code", ""))
+                    else "network"
+                )
+                self.events.put(
+                    {
+                        "error": {
+                            "code": self.start_error,
+                            "message": "Azure Speech session cancelled",
+                            "retryable": False,
+                        }
+                    }
+                )
+                self.started.set()
+
+            self.recognizer.canceled.connect(cancelled_event)
+            if self.diarization:
+                self.recognizer.start_transcribing_async().get()
+            else:
+                self.recognizer.start_continuous_recognition_async().get()
+            started_sdk = True
+            if not self.started.wait(20):
+                raise TimeoutError("Azure service did not acknowledge stream startup")
+            if self.start_error is not None:
+                from meeting_assistant.infrastructure.workers.runtime import RuntimeFailure
+
+                raise RuntimeFailure(
+                    self.start_error, "Azure Speech service rejected stream startup"
+                )
+            return {"opened": True, "stream_id": self.stream_id}
+        except BaseException:
+            self._reset_session(stop_recognizer=started_sdk)
+            raise
 
     def run(self, operation, payload, cancelled):
         if cancelled.is_set():
@@ -210,16 +255,30 @@ class AzureSpeechRuntime:
                 del values
             return {"hypotheses": self._drain()}
         if operation in {"flush", "close_stream"}:
+            if self.recognizer is None or self.push is None:
+                return {
+                    "acknowledged": True,
+                    "hypotheses": self._drain(limit=256),
+                    "requires_new_stream": True,
+                }
             self.ack.clear()
-            self.push.close()
-            if self.diarization:
-                self.recognizer.stop_transcribing_async().get()
-            else:
-                self.recognizer.stop_continuous_recognition_async().get()
-            if not self.ack.wait(5):
-                raise TimeoutError("Azure boundary stop was not acknowledged")
-            self.recognizer, self.push = None, None
-            return {"acknowledged": True, "hypotheses": self._drain(), "requires_new_stream": True}
+            try:
+                self.push.close()
+                if self.diarization:
+                    self.recognizer.stop_transcribing_async().get()
+                else:
+                    self.recognizer.stop_continuous_recognition_async().get()
+                if not self.ack.wait(5):
+                    raise TimeoutError("Azure boundary stop was not acknowledged")
+                hypotheses = self._drain(limit=256)
+            finally:
+                self.recognizer, self.push = None, None
+                self.diarization = False
+            return {
+                "acknowledged": True,
+                "hypotheses": hypotheses,
+                "requires_new_stream": True,
+            }
         raise ValueError("Unsupported Azure Speech worker operation")
 
     def close(self):

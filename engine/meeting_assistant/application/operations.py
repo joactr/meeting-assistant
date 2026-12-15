@@ -36,6 +36,8 @@ def register_operations(w: Workspace, r: CommandRegistry) -> None:
                     for s in w.list("capture_sources")
                 ],
                 "privacy_mode": w.offline(),
+                "secrets_migration": w.secret_migration_status(),
+                "media_recovery": w.media_recovery_status(),
                 "included_data": ["IDs", "timings", "states", "codes"],
                 "excluded_data": [
                     "transcript",
@@ -134,6 +136,7 @@ def register_operations(w: Workspace, r: CommandRegistry) -> None:
         plan = preview(p)
         selected = plan["categories"]
         paths: list[str] = []
+        media_ids: list[str] = []
         with w.transaction():
             if "expired_media" in selected:
                 for media in all_items(w, "media_segments"):
@@ -150,6 +153,7 @@ def register_operations(w: Workspace, r: CommandRegistry) -> None:
                             expected_revision=media["revision"],
                         )
                         paths.append(media["relative_path"])
+                        media_ids.append(media["id"])
             if "candidates" in selected:
                 for candidate in all_items(w, "analysis_results", {"state": "candidate"}):
                     if candidate["created_at"] < now_ms() - 30 * 86400000 and not candidate.get(
@@ -187,7 +191,11 @@ def register_operations(w: Workspace, r: CommandRegistry) -> None:
                     for path in (w.root / directory).rglob("*"):
                         if path.is_file() and path.resolve().is_relative_to(w.root):
                             paths.append(str(path.relative_to(w.root)))
-            job = w.queue_job("purge_media", {"paths": paths}) if paths else None
+            job = (
+                w.queue_job("purge_media", {"paths": paths, "media_ids": media_ids})
+                if paths or media_ids
+                else None
+            )
             w.emit("retention.purged", {"categories": selected, "pending_files": len(paths)})
         return {**plan, "job": job, "purged": True}
 

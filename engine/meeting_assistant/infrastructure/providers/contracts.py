@@ -127,20 +127,48 @@ class Capabilities(Value):
     limits: Limits = Field(default_factory=Limits)
 
 
+def is_loopback_host(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def normalize_endpoint(endpoint: str) -> str:
-    """Prefix a bare host[:port] with http://; reject anything that has no host."""
+    """Validate an endpoint URL; auto-prefix bare host[:port] with http://, reject credentials/query/fragment."""
     value = endpoint.strip()
+    if not value:
+        raise AppError(
+            "invalid_endpoint",
+            "Endpoint must be a valid URL such as https://api.example.com/v1 or http://127.0.0.1:8080.",
+            status=422,
+        )
     if "://" not in value:
         value = "http://" + value
     try:
         parts = urlsplit(value)
         host, _ = parts.hostname, parts.port
     except ValueError:
+        parts = None
         host = None
-    if not host:
+    if parts is None or not host:
         raise AppError(
             "invalid_endpoint",
-            "Endpoint must be a URL such as http://192.168.1.9:8080.",
+            "Endpoint must be a valid URL such as https://api.example.com/v1 or http://127.0.0.1:8080.",
+            status=422,
+        )
+    if parts.scheme not in {"http", "https", "local"}:
+        raise AppError(
+            "invalid_endpoint",
+            "Endpoint must use http://, https://, or local://.",
+            status=422,
+        )
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise AppError(
+            "invalid_endpoint",
+            "Endpoint must not contain embedded credentials, query parameters, or fragments.",
             status=422,
         )
     return value
@@ -149,12 +177,32 @@ def normalize_endpoint(endpoint: str) -> str:
 def is_loopback(endpoint: str) -> bool:
     """True only for localhost, 127.0.0.0/8 and ::1: the one case where a URL proves the host is this device."""
     host = urlsplit(normalize_endpoint(endpoint)).hostname or ""
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    return is_loopback_host(host)
+
+
+def endpoint_origin(endpoint: str) -> str:
+    """Canonical lowercase scheme://host[:port] for an endpoint (or local://host for local)."""
+    parts = urlsplit(normalize_endpoint(endpoint))
+    host = (parts.hostname or "").lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    default_port = 443 if parts.scheme == "https" else 80 if parts.scheme == "http" else None
+    port = f":{parts.port}" if parts.port is not None and parts.port != default_port else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+def destination_for(
+    endpoint: str,
+    *,
+    adapter: str | None = None,
+    region: str | None = None,
+) -> str:
+    """Compute the authoritative consent destination from the normalized endpoint origin."""
+    normalized = normalize_endpoint(endpoint)
+    parts = urlsplit(normalized)
+    if parts.scheme == "local":
+        return normalized
+    return endpoint_origin(normalized)
 
 
 class Connection(Value):
@@ -172,6 +220,11 @@ class Connection(Value):
     @classmethod
     def _normalized(cls, value: str) -> str:
         return normalize_endpoint(value)
+
+    @model_validator(mode="after")
+    def _bind_destination(self) -> Self:
+        self.destination = destination_for(self.endpoint, adapter=self.adapter, region=self.region)
+        return self
 
 
 class ModelProfile(Value):

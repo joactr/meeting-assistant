@@ -78,6 +78,7 @@ class ModelRuntime:
                 starting = self.locks.get(profile)
                 if (
                     worker.lock.locked()
+                    or worker.session_lock.locked()
                     or (starting is not None and starting.locked())
                     or time.monotonic() - worker.last_used < IDLE_SECONDS
                 ):
@@ -173,7 +174,7 @@ class ModelRuntime:
                 and current.process.returncode is None
             ):
                 if current.model_fingerprint != caps.fingerprint:
-                    if current.lock.locked():
+                    if current.lock.locked() or current.session_lock.locked():
                         raise ProviderError(
                             "permission", "Selected runtime is serving an active policy revision"
                         )
@@ -325,7 +326,7 @@ class ModelRuntime:
         for profile, grant in list(self.grants.items()):
             if path in grant.values():
                 worker = self.registry.worker_runtimes[profile]
-                if worker.lock.locked():
+                if worker.lock.locked() or worker.session_lock.locked():
                     raise ProviderError(
                         "permission",
                         "Artifact is serving active inference; wait for dependent jobs to drain",

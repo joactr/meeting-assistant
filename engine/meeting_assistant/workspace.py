@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import getpass
 import importlib
 import inspect
 import json
+import logging
 import os
+import subprocess
+import sys
+import threading
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -26,6 +31,32 @@ if TYPE_CHECKING:
     from meeting_assistant.application.connected.registration import ConnectedWorkflows
     from meeting_assistant.application.inference.service import InferenceService
     from meeting_assistant.application.speakers import SpeakerEvidence
+
+_logger = logging.getLogger(__name__)
+
+
+def _restrict_windows_acl(path: Path) -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        user = os.environ.get("USERNAME") or getpass.getuser()
+        domain = os.environ.get("USERDOMAIN")
+        principal = f"{domain}\\{user}" if domain else user
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        completed = subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r", f"{principal}:F"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+            creationflags=creationflags,
+        )
+        if completed.returncode != 0:
+            _logger.warning(
+                "Failed to tighten ACL on %s (exit %s)", path.name, completed.returncode
+            )
+    except Exception as exc:
+        _logger.warning("Failed to tighten ACL on %s: %s", path.name, type(exc).__name__)
 
 
 class Workspace(Store):
@@ -49,6 +80,7 @@ class Workspace(Store):
         self.registry: CommandRegistry = {}
         self.run_id = new_id()
         self.shutdown_reservation: dict[str, Any] | None = None
+        self.maintenance_reservation: dict[str, Any] | None = None
         # Bumped on every meetings/capture_sources write; the audio loop caches lookups by it.
         self.capture_version = 0
         self._tasks: list[asyncio.Task[None]] = []
@@ -59,6 +91,10 @@ class Workspace(Store):
         self.audio_pipeline: AudioPipeline | None = None
         self._active_job_id: str | None = None
         self._active_job_task: asyncio.Task[None] | None = None
+        self._secrets_lock = threading.Lock()
+        self._secret_migration_failures: list[dict[str, Any]] = []
+        self._secret_migration_attempted = False
+        self._media_recovery_corrupt: list[dict[str, Any]] = []
         self._register_core()
         try:
             for module in (
@@ -96,6 +132,11 @@ class Workspace(Store):
             self.connection.execute(
                 "UPDATE jobs SET status='queued',lease_owner=NULL,lease_until=NULL WHERE status='running' AND lease_owner IN(SELECT id FROM process_runs WHERE ended_at IS NOT NULL)"
             )
+            from meeting_assistant.application.inference.policies import (
+                normalize_legacy_provider_consents,
+            )
+
+            normalize_legacy_provider_consents(self)
 
     @property
     def stopping(self) -> bool:
@@ -127,15 +168,17 @@ class Workspace(Store):
         meeting_id: str,
         entity_id: str | None = None,
     ) -> None:
+        snapshot = self.events()
         event = {
             "protocol_version": 1,
-            "seq": max(1, self.events()["watermark"]),
+            "seq": max(1, snapshot["watermark"]),
             "event_id": new_id(),
             "type": event_type,
             "meeting_id": meeting_id,
             "entity_id": entity_id,
             "revision": None,
             "occurred_at_ms": now_ms(),
+            "workspace_epoch": snapshot["workspace_epoch"],
             "data": data,
         }
         for queue in self._live_subscribers:
@@ -267,26 +310,315 @@ class Workspace(Store):
         return await result if inspect.isawaitable(result) else result
 
     async def resolve_secret(self, ref: str) -> str:
+        if self.native_gateway is not None and not self._secret_migration_attempted:
+            if (self.root / "secrets.json").exists():
+                await self.migrate_local_secrets()
         local = self._local_secrets().get(ref)
+        if self.native_gateway is not None:
+            try:
+                reply = await self.native("vault.resolve", {"secret_ref": ref})
+                value = reply.get("value", reply.get("secret"))
+                if isinstance(value, str):
+                    return value
+            except Exception:
+                if local is not None:
+                    return local
+                raise
         if local is not None:
             return local
         reply = await self.native("vault.resolve", {"secret_ref": ref})
         return str(reply.get("value", reply.get("secret", "")))
 
     def _local_secrets(self) -> dict[str, str]:
-        # ponytail: plain JSON in the user-only workspace dir; the OS vault caused too many failures.
         path = self.root / "secrets.json"
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not path.exists():
+            return {}
+        raw: object = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {}
+        data = cast(dict[object, object], raw)
+        return {str(k): str(v) for k, v in data.items()}
 
-    def store_secret(self, value: str) -> dict[str, str]:
-        require(bool(value.strip()), "invalid_input", "Enter a value.", status=422)
-        ref = f"credential:{uuid.uuid4()}"
-        secrets = {**self._local_secrets(), ref: value.strip()}
+    def _write_local_secrets(self, secrets: dict[str, str]) -> None:
         path = self.root / "secrets.json"
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(secrets), encoding="utf-8")
-        os.replace(temporary, path)
+        if not secrets:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+            return
+        temporary = self.root / f"secrets.{uuid.uuid4().hex}.tmp"
+        payload = json.dumps(secrets).encode("utf-8")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        fd = os.open(temporary, flags, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if sys.platform != "win32":
+                os.chmod(temporary, 0o600)
+            else:
+                _restrict_windows_acl(temporary)
+            os.replace(temporary, path)
+            if sys.platform == "win32":
+                _restrict_windows_acl(path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
+            raise
+
+    async def _vault_store_and_verify(self, ref: str, value: str) -> None:
+        if self.native_gateway is None:
+            raise AppError(
+                "vault_unavailable",
+                "The OS credential vault is unavailable. Start the desktop app to save new API keys securely.",
+                status=503,
+            )
+        try:
+            await self.native("vault.store", {"secret_ref": ref, "value": value})
+            reply = await self.native("vault.resolve", {"secret_ref": ref})
+            resolved = reply.get("value", reply.get("secret"))
+            if resolved != value:
+                with contextlib.suppress(Exception):
+                    await self.native("vault.delete", {"secret_ref": ref})
+                raise AppError(
+                    "vault_unavailable",
+                    "The OS credential vault could not verify the saved secret.",
+                    status=503,
+                )
+        except AppError as exc:
+            if exc.code == "vault_unavailable":
+                raise
+            raise AppError(
+                "vault_unavailable",
+                "The OS credential vault could not store the secret.",
+                status=503,
+                details={"reason": exc.code},
+            ) from exc
+        except Exception as exc:
+            raise AppError(
+                "vault_unavailable",
+                "The OS credential vault could not store the secret.",
+                status=503,
+                details={"reason": type(exc).__name__},
+            ) from exc
+
+    async def store_secret(self, value: str) -> dict[str, str]:
+        cleaned = value.strip()
+        require(bool(cleaned), "invalid_input", "Enter a value.", status=422)
+        ref = f"credential:{uuid.uuid4()}"
+        await self._vault_store_and_verify(ref, cleaned)
         return {"secret_ref": ref}
+
+    def _rewrite_secret_ref(self, old_ref: str, new_ref: str) -> None:
+        with self.transaction():
+            for collection in (
+                "provider_connections",
+                "calendar_connections",
+                "github_connections",
+                "delivery_settings",
+            ):
+                offset = 0
+                while True:
+                    page = self.list(collection, limit=200, offset=offset)
+                    for item in page:
+                        if item.get("secret_ref") == old_ref:
+                            self.put(
+                                collection,
+                                item["id"],
+                                {"secret_ref": new_ref},
+                                expected_revision=item["revision"],
+                            )
+                    if len(page) < 200:
+                        break
+                    offset += 200
+            offset = 0
+            while True:
+                page = self.list("integration_connections", limit=200, offset=offset)
+                for item in page:
+                    changes: dict[str, Any] = {}
+                    if item.get("secret_ref") == old_ref:
+                        changes["secret_ref"] = new_ref
+                    refs_raw: object = item.get("secret_refs")
+                    if isinstance(refs_raw, dict):
+                        refs = cast(dict[str, object], refs_raw)
+                        if any(v == old_ref for v in refs.values()):
+                            changes["secret_refs"] = {
+                                k: (new_ref if v == old_ref else v) for k, v in refs.items()
+                            }
+                    vault_refs_raw: object = item.get("vault_refs")
+                    if isinstance(vault_refs_raw, dict):
+                        vault_refs = cast(dict[str, object], vault_refs_raw)
+                        if any(v == old_ref for v in vault_refs.values()):
+                            changes["vault_refs"] = {
+                                k: (new_ref if v == old_ref else v) for k, v in vault_refs.items()
+                            }
+                    if changes:
+                        self.put(
+                            "integration_connections",
+                            item["id"],
+                            changes,
+                            expected_revision=item["revision"],
+                        )
+                if len(page) < 200:
+                    break
+                offset += 200
+
+    async def migrate_local_secrets(self) -> dict[str, Any]:
+        """Idempotently migrate legacy plaintext secrets.json entries into the OS vault."""
+        if self.native_gateway is None:
+            return {"migrated": 0, "failed": 0, "remaining": len(self._local_secrets())}
+        self._secret_migration_attempted = True
+        with self._secrets_lock:
+            entries = dict(self._local_secrets())
+        if not entries:
+            path = self.root / "secrets.json"
+            if path.exists():
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+            self._secret_migration_failures = []
+            return {"migrated": 0, "failed": 0, "remaining": 0}
+        migrated = 0
+        failures: list[dict[str, Any]] = []
+        for old_ref, secret_value in entries.items():
+            new_ref = f"credential:{uuid.uuid4()}"
+            try:
+                await self._vault_store_and_verify(new_ref, secret_value)
+                self._rewrite_secret_ref(old_ref, new_ref)
+                with self._secrets_lock:
+                    current = self._local_secrets()
+                    current.pop(old_ref, None)
+                    self._write_local_secrets(current)
+                migrated += 1
+            except Exception as exc:
+                with contextlib.suppress(Exception):
+                    await self.native("vault.delete", {"secret_ref": new_ref})
+                code = exc.code if isinstance(exc, AppError) else type(exc).__name__
+                _logger.warning("Failed to migrate legacy secret to OS vault: %s", code)
+                failures.append({"code": code, "at_ms": now_ms()})
+        self._secret_migration_failures = failures
+        if failures:
+            self.emit(
+                "secrets.migration_attention",
+                {
+                    "code": "vault_migration_incomplete",
+                    "failed_count": len(failures),
+                    "message": "Some saved API keys could not be migrated to the OS credential vault and will be retried on next launch.",
+                },
+            )
+        with self._secrets_lock:
+            remaining = len(self._local_secrets())
+        return {"migrated": migrated, "failed": len(failures), "remaining": remaining}
+
+    def secret_migration_status(self) -> dict[str, Any]:
+        with self._secrets_lock:
+            pending = len(self._local_secrets())
+        return {
+            "pending_legacy_secrets": pending,
+            "failed_count": len(self._secret_migration_failures),
+            "attention_required": bool(self._secret_migration_failures),
+        }
+
+    def media_recovery_status(self) -> dict[str, Any]:
+        media_dir = self.root / "media"
+        pending_purges = sum(1 for _ in media_dir.glob("*.purge"))
+        return {
+            "corrupt_count": len(self._media_recovery_corrupt),
+            "corrupt_entries": [
+                {
+                    "path": entry.get("path"),
+                    "media_id": entry.get("media_id"),
+                    "meeting_id": entry.get("meeting_id"),
+                    "reason": entry.get("reason"),
+                }
+                for entry in self._media_recovery_corrupt
+            ],
+            "pending_purge_markers": pending_purges,
+            "attention_required": bool(self._media_recovery_corrupt),
+        }
+
+    def _media_id_from_path(self, target: Path) -> str | None:
+        if target.suffix != ".opus" or target.parent != self.root / "media":
+            return None
+        try:
+            uuid.UUID(target.stem)
+        except ValueError:
+            return None
+        return target.stem
+
+    def _offline_purge_media(self, media_id: str) -> None:
+        media_root = self.root / "media"
+        if not media_root.exists():
+            return
+        marker = media_root / f"{media_id}.purge"
+        sidecar = media_root / f"{media_id}.commit"
+        opus = media_root / f"{media_id}.opus"
+        # Mirror native-media: an interrupted deletion must never be re-imported.
+        if not marker.exists():
+            with marker.open("xb") as stream:
+                os.fsync(stream.fileno())
+        sidecar.unlink(missing_ok=True)
+        opus.unlink(missing_ok=True)
+        marker.unlink(missing_ok=True)
+
+    def secret_ref_in_use(self, ref: str) -> bool:
+        row = self.connection.execute(
+            "SELECT 1 FROM provider_connections WHERE secret_ref=? LIMIT 1", (ref,)
+        ).fetchone()
+        if row is not None:
+            return True
+        for collection in ("calendar_connections", "github_connections", "delivery_settings"):
+            offset = 0
+            while True:
+                page = self.list(collection, limit=200, offset=offset)
+                if any(item.get("secret_ref") == ref for item in page):
+                    return True
+                if len(page) < 200:
+                    break
+                offset += 200
+        return False
+
+    async def delete_secret(self, ref: str | None) -> bool:
+        if not isinstance(ref, str) or ":" not in ref:
+            return False
+        prefix = ref.partition(":")[0]
+        if prefix not in ("credential", "oauth", "backup", "huggingface"):
+            return False
+        if self.secret_ref_in_use(ref):
+            return False
+        deleted = False
+        with self._secrets_lock:
+            secrets = self._local_secrets()
+            if ref in secrets:
+                del secrets[ref]
+                self._write_local_secrets(secrets)
+                deleted = True
+        if self.native_gateway is not None:
+            try:
+                await self.native("vault.delete", {"secret_ref": ref})
+                deleted = True
+            except Exception as exc:
+                _logger.warning("Failed to delete secret from OS vault: %s", type(exc).__name__)
+        return deleted
+
+    def schedule_delete_secret(self, ref: str | None) -> Awaitable[bool] | None:
+        """Delete a secret synchronously (legacy file only) or return an awaitable for vault delete."""
+        if not isinstance(ref, str) or ":" not in ref:
+            return None
+        prefix = ref.partition(":")[0]
+        if prefix not in ("credential", "oauth", "backup", "huggingface"):
+            return None
+        if self.secret_ref_in_use(ref):
+            return None
+        if self.native_gateway is not None:
+            return self.delete_secret(ref)
+        with self._secrets_lock:
+            secrets = self._local_secrets()
+            if ref in secrets:
+                del secrets[ref]
+                self._write_local_secrets(secrets)
+        return None
 
     def check_consent(
         self,
@@ -398,7 +730,10 @@ class Workspace(Store):
                 {field: meeting[field] + 1},
                 expected_revision=meeting["revision"],
             )
-            self.connection.execute("DELETE FROM search_chunks WHERE meeting_id=?", (meeting_id,))
+            if not notes:
+                self.connection.execute(
+                    "DELETE FROM search_chunks WHERE meeting_id=?", (meeting_id,)
+                )
             self.connection.execute(
                 "UPDATE memory_segments SET stale=1 WHERE meeting_id=?", (meeting_id,)
             )
@@ -406,19 +741,26 @@ class Workspace(Store):
                 "UPDATE briefings SET stale=1 WHERE meeting_id=? OR project_id=?",
                 (meeting_id, meeting.get("project_id")),
             )
-            self.connection.execute(
-                "UPDATE citations SET stale=1 WHERE meeting_id=?", (meeting_id,)
-            )
+            if notes:
+                self.connection.execute(
+                    "UPDATE citations SET stale=1 WHERE meeting_id=? AND source_note_id IS NOT NULL",
+                    (meeting_id,),
+                )
+            else:
+                self.connection.execute(
+                    "UPDATE citations SET stale=1 WHERE meeting_id=?", (meeting_id,)
+                )
             self.connection.execute(
                 "UPDATE analysis_results SET state='superseded' WHERE state='candidate' AND run_id IN(SELECT id FROM analysis_runs WHERE meeting_id=?)",
                 (meeting_id,),
             )
-            self.queue_job(
-                "index",
-                {"input_revision": meeting["transcript_revision"]},
-                meeting_id=meeting_id,
-                idempotency_key=f"index:{meeting_id}:{meeting['transcript_revision']}",
-            )
+            if not notes:
+                self.queue_job(
+                    "index",
+                    {"input_revision": meeting["transcript_revision"]},
+                    meeting_id=meeting_id,
+                    idempotency_key=f"index:{meeting_id}:{meeting['transcript_revision']}",
+                )
             if getattr(self, "connected", None):
                 self.connected.invalidate(meeting_id)
             return meeting
@@ -484,7 +826,12 @@ class Workspace(Store):
         self.analysis_scheduler.start()
         if getattr(self, "connected", None):
             await self.connected.start()
-        if self.native_gateway is not None and any((self.root / "media").glob("*.commit")):
+        if self.native_gateway is not None and (self.root / "secrets.json").exists():
+            await self.migrate_local_secrets()
+        media_dir = self.root / "media"
+        if self.native_gateway is not None and (
+            any(media_dir.glob("*.commit")) or any(media_dir.glob("*.purge"))
+        ):
             self.queue_job("reconcile_media", {}, idempotency_key=f"media-recovery:{self.run_id}")
         self._tasks = [
             asyncio.create_task(self._job_loop()),
@@ -545,12 +892,18 @@ class Workspace(Store):
 
     async def _job_loop(self) -> None:
         while not self._stopping:
+            if self.maintenance_reservation is not None:
+                await asyncio.sleep(0.1)
+                continue
             with self.transaction():
-                row = self.connection.execute(
-                    "SELECT j.id FROM jobs j WHERE j.status='queued' AND j.available_at<=? AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(j.payload_json,'$.depends_on')) d JOIN jobs dependency ON dependency.id=d.value WHERE dependency.status NOT IN('succeeded','skipped')) ORDER BY j.created_at,j.id LIMIT 1",
-                    (now_ms(),),
-                ).fetchone()
-                job = self.require_item("jobs", row["id"]) if row else None
+                if self.maintenance_reservation is not None:
+                    job = None
+                else:
+                    row = self.connection.execute(
+                        "SELECT j.id FROM jobs j WHERE j.status='queued' AND j.available_at<=? AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(j.payload_json,'$.depends_on')) d JOIN jobs dependency ON dependency.id=d.value WHERE dependency.status NOT IN('succeeded','skipped')) ORDER BY j.created_at,j.id LIMIT 1",
+                        (now_ms(),),
+                    ).fetchone()
+                    job = self.require_item("jobs", row["id"]) if row else None
                 if job:
                     job = self.put(
                         "jobs",
@@ -639,18 +992,47 @@ class Workspace(Store):
                 )
 
     async def _execute_job(self, job: dict[str, Any]) -> None:
-        from meeting_assistant.application.core import execute_analysis
+        from meeting_assistant.application.analysis import execute_analysis
         from meeting_assistant.application.retrieval import rebuild_index
 
         meeting_id = job.get("meeting_id")
         if job["kind"] == "reconcile_media":
             recovered = await self.native("native.media.reconcile", {})
+            corrupt: list[dict[str, Any]] = recovered.get("corrupt", [])
             for commit in recovered.get("items", []):
                 if (
                     self.get("meetings", commit["meeting_id"]) is not None
                     and self.get("media_segments", commit["media_id"]) is None
                 ):
-                    await self.adispatch("media.commit", commit)
+                    try:
+                        await self.adispatch("media.commit", commit)
+                    except (AppError, OSError, ValueError, OverflowError, ZeroDivisionError) as exc:
+                        reason = exc.code if isinstance(exc, AppError) else type(exc).__name__
+                        corrupt.append(
+                            {
+                                "path": commit.get("relative_path")
+                                or f"{commit.get('media_id', '')}.commit",
+                                "media_id": commit.get("media_id"),
+                                "meeting_id": commit.get("meeting_id"),
+                                "reason": f"media.commit rejected: {reason}",
+                            }
+                        )
+            self._media_recovery_corrupt = corrupt
+            if corrupt:
+                _logger.warning(
+                    "Media recovery isolated %d corrupt segment(s) while continuing reconciliation.",
+                    len(corrupt),
+                )
+                self.emit(
+                    "media.recovery_attention",
+                    {
+                        "code": "corrupt_media_isolated",
+                        "corrupt_count": len(corrupt),
+                        "media_ids": [
+                            entry["media_id"] for entry in corrupt if entry.get("media_id")
+                        ],
+                    },
+                )
         elif job["kind"] == "index":
             rebuild_index(self, str(meeting_id))
         elif job["kind"] == "analysis":
@@ -750,6 +1132,7 @@ class Workspace(Store):
                         expected_revision=current["revision"],
                     )
         elif job["kind"] == "purge_media":
+            media_ids = job["payload"].get("media_ids", [])
             for relative in job["payload"]["paths"]:
                 target = (self.root / relative).resolve()
                 require(
@@ -758,7 +1141,25 @@ class Workspace(Store):
                     "Media path escapes workspace.",
                     status=422,
                 )
-                target.unlink(missing_ok=True)
+                media_id = self._media_id_from_path(target)
+                if media_id is not None:
+                    if self.native_gateway is not None:
+                        await self.native("native.media.purge", {"media_id": media_id})
+                    else:
+                        self._offline_purge_media(media_id)
+                else:
+                    target.unlink(missing_ok=True)
+            if media_ids:
+                with self.transaction():
+                    for media_id in media_ids:
+                        media = self.get("media_segments", media_id)
+                        if media is not None and media["state"] != "purged":
+                            self.put(
+                                "media_segments",
+                                media["id"],
+                                {"state": "purged"},
+                                expected_revision=media["revision"],
+                            )
         else:
             handler = self.registry.get("job." + job["kind"])
             require(

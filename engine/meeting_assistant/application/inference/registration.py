@@ -219,6 +219,7 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
     )
 
     downloads: dict[str, dict[str, Any]] = {}  # catalog id -> in-flight/failed download state
+    download_controls: dict[str, tuple[asyncio.Event, asyncio.Task[None], list[str]]] = {}
     background: set[asyncio.Task[None]] = set()  # strong refs so tasks aren't collected mid-run
 
     def installed(entry: dict[str, Any]) -> bool:
@@ -301,7 +302,27 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
     register("catalog.list", catalog_list)
 
     async def download(p: dict[str, Any]) -> dict[str, Any]:
-        token = await workspace.resolve_secret(p["secret_ref"]) if p.get("secret_ref") else None
+        token: str | None = None
+        if p.get("secret_ref"):
+            from uuid import UUID
+
+            ref = str(p["secret_ref"])
+            prefix, separator, identifier = ref.partition(":")
+            try:
+                parsed_uuid = UUID(identifier)
+            except ValueError:
+                parsed_uuid = None
+            if (
+                separator != ":"
+                or prefix != "huggingface"
+                or parsed_uuid is None
+                or str(parsed_uuid) != identifier.lower()
+            ):
+                raise ProviderError(
+                    "invalid_input",
+                    "Catalog downloads require a dedicated huggingface:<uuid> vault reference.",
+                )
+            token = await workspace.resolve_secret(ref)
         by_id = {entry["id"]: entry for entry in await annotated()}
         entry = by_id[catalog.entry(p["id"])["id"]]
         runtime = by_id.get(entry.get("runtime_id") or "")
@@ -331,6 +352,7 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
             }
         if any(i in downloads and downloads[i]["state"] != "failed" for i in ids):
             raise ProviderError("invalid_input", "This model is already downloading")
+        cancelled = asyncio.Event()
         state: dict[str, Any] = {
             "state": "downloading",
             "done": 0,
@@ -350,13 +372,33 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
                             state["state"] = "extracting"
 
                     await drop_damaged(wanted["id"])
-                    item = await catalog.download(wanted["id"], progress=progress, **consent)
+                    item = await catalog.download(
+                        wanted["id"],
+                        progress=progress,
+                        cancelled=cancelled,
+                        **consent,
+                    )
                     offset += sum(f["bytes"] for f in wanted["files"])
                     workspace.emit(
                         "catalog.activated", {"id": item["id"], "revision": item["revision"]}
                     )
                 if runtime:
                     provision_local(workspace, entry, runtime["id"], entry["gpu"])
+            except asyncio.CancelledError:
+                for i in ids:
+                    if downloads.get(i) is state:
+                        downloads.pop(i, None)
+                raise
+            except ProviderError as error:
+                if error.code == "cancelled":
+                    for i in ids:
+                        if downloads.get(i) is state:
+                            downloads.pop(i, None)
+                else:
+                    state.update(
+                        state="failed",
+                        error=error.message or str(error) or type(error).__name__,
+                    )
             except Exception as error:  # noqa: BLE001 - any failure must end in `failed`, or the id stays stuck and blocks retry
                 state.update(
                     state="failed",
@@ -364,14 +406,47 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
                 )
             else:
                 for i in ids:
-                    downloads.pop(i, None)
+                    if downloads.get(i) is state:
+                        downloads.pop(i, None)
+            finally:
+                for i in ids:
+                    control = download_controls.get(i)
+                    if control is not None and control[0] is cancelled:
+                        download_controls.pop(i, None)
 
         task = asyncio.create_task(run())
+        for i in ids:
+            download_controls[i] = (cancelled, task, ids)
         background.add(task)
         task.add_done_callback(background.discard)
         return {"started": True, "id": entry["id"]}
 
     register("catalog.download", download)
+
+    async def cancel_download(p: dict[str, Any]) -> dict[str, Any]:
+        identity = p["id"]
+        control = download_controls.get(identity)
+        if control is None:
+            # Clear a stale failed entry if any, otherwise idempotent not-running result.
+            if identity in downloads and downloads[identity].get("state") == "failed":
+                downloads.pop(identity, None)
+            return {"cancelled": False, "id": identity}
+        cancel_event, task, tracked_ids = control
+        cancel_event.set()
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        for i in tracked_ids:
+            downloads.pop(i, None)
+            current = download_controls.get(i)
+            if current is not None and current[0] is cancel_event:
+                download_controls.pop(i, None)
+        return {"cancelled": True, "id": identity}
+
+    register("catalog.cancel_download", cancel_download)
 
     async def import_model(p: dict[str, Any]) -> dict[str, Any]:
         grant = await workspace.native(

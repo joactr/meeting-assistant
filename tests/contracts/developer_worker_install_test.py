@@ -252,3 +252,47 @@ def test_developer_package_cannot_satisfy_signed_runtime_validation(grant):
     (official / "resolved-catalog.json").write_text(json.dumps({"signature": None}))
     with pytest.raises(ProviderError, match="trusted catalog signature"):
         runtime._active("runtime-whisper", runtime=True)
+
+
+def test_validate_manifest_accepts_extended_build_py_provenance_and_rejects_tamper(grant):
+    (grant.root / "workers/build.py").write_text("# builder fixture\n")
+    (grant.root / "workers/notices.py").write_text("# notices fixture\n")
+    runtimes = grant.root / "engine/catalog/runtimes"
+    runtimes.mkdir(parents=True, exist_ok=True)
+    (runtimes / "whisper.json").write_text('{"id": "runtime-whisper"}\n')
+
+    proof = developer.provenance("whisper")
+    assert {"builder_sha256", "notices_sha256", "descriptor_sha256"} <= set(proof)
+    manifest = {
+        **grant.manifest,
+        "build": {
+            "python": "3.12.10",
+            "worker_lock_sha256": proof["worker_lock_sha256"],
+            "source_sha256": proof["source_sha256"],
+            "protocol_source_sha256": proof["protocol_source_sha256"],
+            "builder_sha256": proof["builder_sha256"],
+            "notices_sha256": proof["notices_sha256"],
+            "descriptor_sha256": proof["descriptor_sha256"],
+        },
+    }
+    (grant.package / "runtime-manifest.json").write_text(json.dumps(manifest))
+    validated = developer.validate_manifest(grant.package)
+    assert validated["build"] == manifest["build"]
+
+    # Mismatched extended digest is rejected.
+    bad_digest = {
+        **manifest,
+        "build": {**manifest["build"], "builder_sha256": "0" * 64},
+    }
+    (grant.package / "runtime-manifest.json").write_text(json.dumps(bad_digest))
+    with pytest.raises(ProviderError, match="source/lock/protocol"):
+        developer.validate_manifest(grant.package)
+
+    # Unknown build key is rejected.
+    unknown_key = {
+        **manifest,
+        "build": {**manifest["build"], "unexpected_key": "value"},
+    }
+    (grant.package / "runtime-manifest.json").write_text(json.dumps(unknown_key))
+    with pytest.raises(ProviderError, match="build provenance"):
+        developer.validate_manifest(grant.package)

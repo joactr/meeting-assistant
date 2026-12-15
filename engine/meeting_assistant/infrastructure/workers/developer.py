@@ -138,10 +138,21 @@ def provenance(family: str, lock_sha256: str | None = None) -> dict[str, str]:
         worker = sources / family / "worker.py"
         locks = [sources / name / "uv.lock" for name in (family, family + "-cuda")]
         protocol = sources / "runtime.py"
+        builder = sources / "build.py"
+        notices = sources / "notices.py"
+        descriptors = [
+            sources / "runtimes" / (name + ".json") for name in (family, family + "-cuda")
+        ]
     else:
         worker = root / "workers" / family / "worker.py"
         locks = [root / "workers" / name / "uv.lock" for name in (family, family + "-cuda")]
         protocol = root / "engine/meeting_assistant/infrastructure/workers/runtime.py"
+        builder = root / "workers/build.py"
+        notices = root / "workers/notices.py"
+        descriptors = [
+            root / "engine/catalog/runtimes" / (name + ".json")
+            for name in (family, family + "-cuda")
+        ]
     # A hardware variant shares the worker source/protocol but has its own frozen lock.
     present = [path for path in locks if path.is_file() and not path.is_symlink()]
     lock = next((path for path in present if digest(path) == lock_sha256), None) or (
@@ -151,12 +162,20 @@ def provenance(family: str, lock_sha256: str | None = None) -> dict[str, str]:
         path.is_file() and not path.is_symlink() for path in (worker, lock, protocol)
     ):
         raise denied("This build does not include first-party developer worker provenance")
-    return {
+    result = {
         "source_sha256": digest(worker),
         "worker_lock_sha256": digest(lock),
         "protocol_source_sha256": digest(protocol),
         "version": release["version"],
     }
+    if builder.is_file() and not builder.is_symlink():
+        result["builder_sha256"] = digest(builder)
+    if notices.is_file() and not notices.is_symlink():
+        result["notices_sha256"] = digest(notices)
+    descriptor = descriptors[locks.index(lock)]
+    if descriptor.is_file() and not descriptor.is_symlink():
+        result["descriptor_sha256"] = digest(descriptor)
+    return result
 
 
 def registry_path(raw: str | Path, workspace: Path) -> Path:
@@ -264,15 +283,23 @@ def validate_manifest(package: Path) -> dict[str, Any]:
         raise denied("Missing first-party frozen-lock build provenance")
     build = cast(dict[str, Any], build_value)
     first_party = provenance(manifest["family"], str(build.get("worker_lock_sha256")))
-    if set(build) != {
+    legacy_build_keys = {
         "python",
         "worker_lock_sha256",
         "source_sha256",
         "protocol_source_sha256",
-    }:
+    }
+    extended_build_keys = legacy_build_keys | {
+        "builder_sha256",
+        "notices_sha256",
+        "descriptor_sha256",
+    }
+    build_keys = set(build)
+    if build_keys not in (legacy_build_keys, extended_build_keys):
         raise denied("Missing first-party frozen-lock build provenance")
+    checked_keys = (key for key in build_keys if key != "python")
     if re.fullmatch(r"3\.12\.\d+", str(build["python"])) is None or any(
-        build[key] != first_party[key] for key in first_party if key != "version"
+        key not in first_party or build[key] != first_party[key] for key in checked_keys
     ):
         raise denied("Runtime does not match this build's first-party worker source/lock/protocol")
     if manifest["version"] != first_party["version"] or manifest["platform"] != target():

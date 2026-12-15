@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, cast
 
 from meeting_assistant.application.transcripts import active_run, all_items
@@ -231,6 +233,19 @@ class SpeakerEvidence:
             utterances = all_items(w, "utterances", {"run_id": run["id"]})
             turns = result.get("exclusive_turns", [])
             overlaps = [turn for turn in result.get("turns", []) if turn.get("overlap")]
+            raw_coverage: object = result.get("coverage")
+            window_start: int | None = None
+            window_end: int | None = None
+            if isinstance(raw_coverage, dict):
+                coverage = cast(dict[str, Any], raw_coverage)
+                if coverage.get("start_ms") is not None and coverage.get("end_ms") is not None:
+                    window_start = int(coverage["start_ms"])
+                    window_end = int(coverage["end_ms"])
+            if window_start is None or window_end is None:
+                all_turns = turns + overlaps
+                if all_turns:
+                    window_start = min(int(t["start_ms"]) for t in all_turns)
+                    window_end = max(int(t["end_ms"]) for t in all_turns)
             for utterance in utterances:
                 if (
                     utterance.get("source_id")
@@ -249,11 +264,57 @@ class SpeakerEvidence:
                 ]
                 if not relevant:
                     continue
+                w_start = (
+                    max(window_start, utterance["start_ms"])
+                    if window_start is not None
+                    else utterance["start_ms"]
+                )
+                w_end = (
+                    min(window_end, utterance["end_ms"])
+                    if window_end is not None
+                    else utterance["end_ms"]
+                )
+                preserved: list[dict[str, Any]] = []
                 for old in w.list("speaker_assignments", {"utterance_id": utterance["id"]}):
-                    if not old["manual_lock"]:
-                        w.delete(
-                            "speaker_assignments", old["id"], expected_revision=old["revision"]
+                    if old["manual_lock"]:
+                        continue
+                    if old["end_ms"] <= w_start or old["start_ms"] >= w_end:
+                        preserved.append(old)
+                        continue
+                    w.delete("speaker_assignments", old["id"], expected_revision=old["revision"])
+                    if old["start_ms"] < w_start:
+                        preserved.append(
+                            w.put(
+                                "speaker_assignments",
+                                new_id(),
+                                {
+                                    "utterance_id": utterance["id"],
+                                    "speaker_id": old["speaker_id"],
+                                    "start_ms": old["start_ms"],
+                                    "end_ms": w_start,
+                                    "origin": old["origin"],
+                                    "overlap": old["overlap"],
+                                    "confidence": old.get("confidence"),
+                                },
+                            )
                         )
+                    if old["end_ms"] > w_end:
+                        preserved.append(
+                            w.put(
+                                "speaker_assignments",
+                                new_id(),
+                                {
+                                    "utterance_id": utterance["id"],
+                                    "speaker_id": old["speaker_id"],
+                                    "start_ms": w_end,
+                                    "end_ms": old["end_ms"],
+                                    "origin": old["origin"],
+                                    "overlap": old["overlap"],
+                                    "confidence": old.get("confidence"),
+                                },
+                            )
+                        )
+                added: list[dict[str, Any]] = []
                 for turn in relevant + overlaps:
                     if str(turn["local_speaker_id"]) not in mapping:
                         continue
@@ -261,19 +322,52 @@ class SpeakerEvidence:
                     end = min(turn["end_ms"], utterance["end_ms"])
                     if start >= end:
                         continue
-                    w.put(
-                        "speaker_assignments",
-                        new_id(),
-                        {
-                            "utterance_id": utterance["id"],
-                            "speaker_id": mapping[str(turn["local_speaker_id"])],
-                            "start_ms": start,
-                            "end_ms": end,
-                            "origin": "diarization",
-                            "overlap": int(turn.get("overlap", False)),
-                            "confidence": turn.get("confidence"),
-                        },
+                    added.append(
+                        w.put(
+                            "speaker_assignments",
+                            new_id(),
+                            {
+                                "utterance_id": utterance["id"],
+                                "speaker_id": mapping[str(turn["local_speaker_id"])],
+                                "start_ms": start,
+                                "end_ms": end,
+                                "origin": "diarization",
+                                "overlap": int(turn.get("overlap", False)),
+                                "confidence": turn.get("confidence"),
+                            },
+                        )
                     )
+                # Merge adjacent compatible non-manual assignments to avoid fragmentation across windows.
+                candidates = sorted(
+                    preserved + added,
+                    key=lambda item: (
+                        item["overlap"],
+                        item["start_ms"],
+                        item["end_ms"],
+                        item["id"],
+                    ),
+                )
+                merged: list[dict[str, Any]] = []
+                for item in candidates:
+                    if (
+                        merged
+                        and merged[-1]["speaker_id"] == item["speaker_id"]
+                        and merged[-1]["overlap"] == item["overlap"]
+                        and merged[-1]["origin"] == item["origin"]
+                        and merged[-1]["end_ms"] >= item["start_ms"]
+                    ):
+                        prev = merged[-1]
+                        w.delete(
+                            "speaker_assignments", item["id"], expected_revision=item["revision"]
+                        )
+                        merged[-1] = w.put(
+                            "speaker_assignments",
+                            prev["id"],
+                            {"end_ms": max(prev["end_ms"], item["end_ms"])},
+                            expected_revision=prev["revision"],
+                        )
+                    else:
+                        merged.append(item)
                 latest = w.require_item("utterances", utterance["id"])
                 w.put(
                     "utterances",
@@ -402,18 +496,28 @@ class SpeakerEvidence:
             relative = "staging/" + new_id() + ".f32"
             path = w.root / relative
             try:
-                asset = await w.native(
-                    "media.decode_existing",
-                    {
-                        "media_id": media["id"],
-                        "relative_path": media["relative_path"],
-                        "meeting_id": meeting_id,
-                        "job_id": job_id,
-                        "temporary_decode_consent": True,
-                        "output_relative_path": relative,
-                        "timeline_start_ms": media["start_ms"],
-                    },
+                decode_task = asyncio.create_task(
+                    w.native(
+                        "media.decode_existing",
+                        {
+                            "media_id": media["id"],
+                            "relative_path": media["relative_path"],
+                            "meeting_id": meeting_id,
+                            "job_id": job_id,
+                            "temporary_decode_consent": True,
+                            "output_relative_path": relative,
+                            "timeline_start_ms": media["start_ms"],
+                        },
+                    )
                 )
+                try:
+                    asset = await asyncio.shield(decode_task)
+                except asyncio.CancelledError:
+                    with suppress(Exception):
+                        await w.native("media.decode_cancel", {"job_id": job_id})
+                    with suppress(Exception, asyncio.CancelledError):
+                        await decode_task
+                    raise
                 require(
                     path.is_file()
                     and asset["decoded_relative_path"] == relative
@@ -544,10 +648,10 @@ def register_speakers(w: Workspace, r: CommandRegistry) -> None:
             "Confirm adopting a recurring person identity.",
             status=422,
         )
-        person = w.require_item("people", p["person_id"])
-        speaker = w.require_item("meeting_speakers", p["speaker_id"])
-        return {
-            "item": w.put(
+        with w.transaction():
+            person = w.require_item("people", p["person_id"])
+            speaker = w.require_item("meeting_speakers", p["speaker_id"])
+            item = w.put(
                 "meeting_speakers",
                 speaker["id"],
                 {
@@ -557,6 +661,7 @@ def register_speakers(w: Workspace, r: CommandRegistry) -> None:
                 },
                 expected_revision=p.get("expected_revision"),
             )
-        }
+            w.invalidate(speaker["meeting_id"])
+            return {"item": item}
 
     r["voice_profiles.adopt"] = adopt
