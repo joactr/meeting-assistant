@@ -1,15 +1,17 @@
 # Meeting Assistant
 
 [![Latest release](https://img.shields.io/github/v/release/joactr/meeting-assistant?style=flat&label=version&sort=date)](https://github.com/joactr/meeting-assistant/releases/latest)
-[![Total downloads of GitHub release assets](https://img.shields.io/github/downloads/joactr/meeting-assistant/total?style=flat&color=586574)](https://github.com/joactr/meeting-assistant/releases)
+[![Windows installer downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjoactr%2Fmeeting-assistant%2Fmetrics%2Fdownloads.json)](https://github.com/joactr/meeting-assistant/releases)
 
 **Transcribe calls on your PC and take notes alongside the conversation.**
 Search for a decision weeks later and jump straight to the line where it was made.
 No account required. No bot joins your call.
 
-**[Download for Windows](https://github.com/joactr/meeting-assistant/releases/latest)** · [Changelog](CHANGELOG.md) · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
+[![Download for Windows x64](https://img.shields.io/badge/Download_for_Windows_x64-74d8ff?style=for-the-badge)](https://github.com/joactr/meeting-assistant/releases/latest/download/Meeting-Assistant-Setup.exe)
 
-**Windows 11 x64 (beta).** [macOS and Linux](docs/platforms.md) are experimental and untested.
+[Website](https://joactr.github.io/meeting-assistant/) · [Compare alternatives](https://joactr.github.io/meeting-assistant/#compare) · [Release notes](https://github.com/joactr/meeting-assistant/releases/latest) · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
+
+**Windows 11 x64 (beta).** The screenshots show the next release candidate. [macOS and Linux](docs/platforms.md) are experimental and untested.
 
 <p align="center">
   <img src="docs/screenshots/demo.gif" alt="Planning a Friday gallery opening: read the transcript alongside notes, copy the recap, find the discussion about lift access and review what Ask AI would send." width="900">
@@ -17,7 +19,7 @@ No account required. No bot joins your call.
 
 ## Get started
 
-1. **Install the app.** Download and run the file ending in `-setup.exe` from the [latest release](https://github.com/joactr/meeting-assistant/releases/latest). The installer is unsigned, so Windows SmartScreen may show a warning.
+1. **[Download the Windows installer](https://github.com/joactr/meeting-assistant/releases/latest/download/Meeting-Assistant-Setup.exe)** and run `Meeting-Assistant-Setup.exe`. It is unsigned, so Windows SmartScreen may show a warning. You don't need to download [runtime packs](https://github.com/joactr/meeting-assistant-runtimes) by hand.
 2. **Choose a transcription model.** Start with the recommended model. Select **Review download…** to check the size and license, then download it. You can skip summaries.
 3. **Start your first meeting.** Open **New meeting**, check the audio sources and get everyone's permission before you select **Start recording**. To prepare an agenda first, choose **Create without recording**.
 

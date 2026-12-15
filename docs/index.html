@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meeting Assistant — Local meeting transcription and notes for Windows</title>
+  <meta name="description" content="Transcribe calls on your Windows PC and take notes alongside the conversation. No account required, no bot joins your call, MIT open source.">
+  <link rel="canonical" href="https://joactr.github.io/meeting-assistant/">
+  <link rel="icon" type="image/svg+xml" href="site/favicon.svg">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Meeting Assistant">
+  <meta property="og:title" content="Meeting Assistant — Local meeting transcription and notes for Windows">
+  <meta property="og:description" content="Transcribe calls on your Windows PC and take notes alongside the conversation. No account required, no bot joins your call, MIT open source.">
+  <meta property="og:url" content="https://joactr.github.io/meeting-assistant/">
+  <meta property="og:image" content="https://joactr.github.io/meeting-assistant/screenshots/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Meeting Assistant showing a local meeting transcript alongside notes">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Meeting Assistant — Local meeting transcription and notes for Windows">
+  <meta name="twitter:description" content="Transcribe calls on your Windows PC and take notes alongside the conversation. No account required, no bot joins your call, MIT open source.">
+  <meta name="twitter:image" content="https://joactr.github.io/meeting-assistant/screenshots/social-preview.png">
+
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container bar">
+      <a class="brand" href="#top" aria-label="Meeting Assistant home">
+        <img class="brand-mark" src="site/favicon.svg" alt="" width="24" height="24">
+        <span class="brand-text">Meeting Assistant</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#walkthrough">Screens</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#compare">Compare</a>
+        <a href="#start">Get started</a>
+        <a href="https://github.com/joactr/meeting-assistant">GitHub</a>
+      </nav>
+
+      <div class="bar-actions">
+        <button id="theme-toggle" class="btn btn-quiet" type="button" aria-pressed="false" aria-label="Switch colour theme">Light</button>
+        <a class="btn btn-primary" href="https://github.com/joactr/meeting-assistant/releases/latest/download/Meeting-Assistant-Setup.exe">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <div>
+            <h1>Meeting notes that stay on your PC.</h1>
+            <p class="hero-lead">Transcribe calls, take notes and search for decisions offline. Jump back to the exact words weeks later. No account. No bot joining your call.</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="https://github.com/joactr/meeting-assistant/releases/latest/download/Meeting-Assistant-Setup.exe">Download for Windows x64</a>
+              <a class="btn btn-secondary" href="https://github.com/joactr/meeting-assistant/releases/latest">Release notes</a>
+              <a class="btn btn-quiet" href="https://github.com/joactr/meeting-assistant">Source on GitHub</a>
+            </div>
+            <p class="section-meta">Unsigned beta. Windows SmartScreen may show a warning.</p>
+          </div>
+
+          <dl class="hero-facts" aria-label="Release details">
+            <div class="fact-row">
+              <dt class="fact-label">Platform</dt>
+              <dd class="fact-value">Windows 11 x64</dd>
+            </div>
+            <div class="fact-row">
+              <dt class="fact-label">Capture</dt>
+              <dd class="fact-value">Microphone and computer audio</dd>
+            </div>
+            <div class="fact-row">
+              <dt class="fact-label">License</dt>
+              <dd class="fact-value">MIT, free and open source</dd>
+            </div>
+            <div class="fact-row">
+              <dt class="fact-label">Models</dt>
+              <dd class="fact-value">Download only what you use</dd>
+            </div>
+          </dl>
+        </div>
+
+        <figure class="stage">
+          <div class="stage-frame">
+            <img
+              id="hero-media"
+              src="screenshots/demo.gif"
+              data-demo-src="screenshots/demo.gif"
+              data-still-src="screenshots/transcript.png"
+              data-demo-alt="Animated walkthrough of planning a Friday gallery opening: reading the transcript alongside notes, copying the recap, finding the discussion about lift access and reviewing what Ask AI would send."
+              data-still-alt="Meeting Assistant showing the transcript of a Friday gallery opening discussion alongside notes for the evening shift."
+              alt="Animated walkthrough of planning a Friday gallery opening: reading the transcript alongside notes, copying the recap, finding the discussion about lift access and reviewing what Ask AI would send."
+              width="1152"
+              height="752"
+              decoding="async"
+            >
+          </div>
+          <figcaption class="stage-bar">
+            <span class="stage-caption">Preview of the upcoming release candidate, using a fictional meeting. The download is the current beta.</span>
+            <div class="stage-controls">
+              <div class="segmented" role="group" aria-label="Preview mode">
+                <button type="button" data-hero-mode="demo" aria-pressed="true">Animated</button>
+                <button type="button" data-hero-mode="still" aria-pressed="false">Still</button>
+              </div>
+            </div>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="highlights-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="highlights-heading">Built for the meeting and the week after</h2>
+          <span class="section-meta">Works with Teams, Zoom, Google Meet, Discord or a microphone</span>
+        </div>
+
+        <div class="rows">
+          <div class="row-item">
+            <h3>Follow the conversation</h3>
+            <p>Take notes beside the live transcript. Correct a name or a line of text and undo edits if needed.</p>
+          </div>
+          <div class="row-item">
+            <h3>Find what was said</h3>
+            <p>Press Ctrl+K to search transcripts, notes, tasks and approved minutes locally. Open a result to jump straight to its source line.</p>
+          </div>
+          <div class="row-item">
+            <h3>Pick up where you left off</h3>
+            <p>Bring open tasks and unanswered questions from the previous meeting directly into the next agenda.</p>
+          </div>
+          <div class="row-item">
+            <h3>Write up and share</h3>
+            <p>Generate a summary with Ollama or a cloud provider you choose, check action items against the transcript, and export to Markdown, PDF or SRT.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="walkthrough" class="section" aria-labelledby="walkthrough-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="walkthrough-heading">A meeting from start to finish</h2>
+          <span class="section-meta">Select a screen or click any image to inspect full size</span>
+        </div>
+
+        <div class="tour-tabs" role="tablist" aria-label="Application screens">
+          <button class="tour-tab" role="tab" id="tab-setup" aria-controls="panel-setup" aria-selected="true" data-tour-tab>Setup</button>
+          <button class="tour-tab" role="tab" id="tab-new" aria-controls="panel-new" aria-selected="false" tabindex="-1" data-tour-tab>New meeting</button>
+          <button class="tour-tab" role="tab" id="tab-transcript" aria-controls="panel-transcript" aria-selected="false" tabindex="-1" data-tour-tab>Transcript &amp; notes</button>
+          <button class="tour-tab" role="tab" id="tab-outcomes" aria-controls="panel-outcomes" aria-selected="false" tabindex="-1" data-tour-tab>Summary &amp; actions</button>
+          <button class="tour-tab" role="tab" id="tab-minutes" aria-controls="panel-minutes" aria-selected="false" tabindex="-1" data-tour-tab>Minutes</button>
+          <button class="tour-tab" role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false" tabindex="-1" data-tour-tab>Local search</button>
+          <button class="tour-tab" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="false" tabindex="-1" data-tour-tab>Review before sending</button>
+          <button class="tour-tab" role="tab" id="tab-followups" aria-controls="panel-followups" aria-selected="false" tabindex="-1" data-tour-tab>Follow-ups</button>
+        </div>
+
+        <div id="panel-setup" class="tour-panel" role="tabpanel" aria-labelledby="tab-setup" data-tour-panel>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/setup.png" data-zoom-title="Local transcription setup" data-zoom-alt="Setup screen showing the recommended local transcription model, total download size and license review.">
+              <img src="screenshots/setup.png" alt="Setup screen showing the recommended local transcription model, total download size and license review." width="576" height="460" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">01 / 08</span>
+            <h3>Local transcription setup</h3>
+            <p>No model weights ship inside the installer. Pick a local model such as Whisper, Parakeet TDT, Phonon or Cohere Transcribe, review its size and license, and download only what you want. You can skip summaries entirely.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-new" class="tour-panel" role="tabpanel" aria-labelledby="tab-new" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/new-meeting.png" data-zoom-title="New meeting" data-zoom-alt="New meeting dialog with microphone and computer audio selected, and choices to start recording or create without recording.">
+              <img src="screenshots/new-meeting.png" alt="New meeting dialog with microphone and computer audio selected, and choices to start recording or create without recording." width="576" height="282" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">02 / 08</span>
+            <h3>Choose what to record</h3>
+            <p>Select your microphone, computer audio or both. For calls on Teams, Zoom, Meet or Discord, use the same output device as your call. You can also create an agenda without recording.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-transcript" class="tour-panel" role="tabpanel" aria-labelledby="tab-transcript" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/transcript.png" data-zoom-title="Transcript and notes" data-zoom-alt="Discussion of lift access alongside human notes for the Friday evening shift.">
+              <img src="screenshots/transcript.png" alt="Discussion of lift access alongside human notes for the Friday evening shift." width="1152" height="880" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">03 / 08</span>
+            <h3>Transcript beside your notes</h3>
+            <p>Read the timestamped transcript on the left while taking structured notes on the right. In a narrow window, Notes slides into a temporary side panel so the transcript stays readable.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-outcomes" class="tour-panel" role="tabpanel" aria-labelledby="tab-outcomes" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/outcomes.png" data-zoom-title="Summary and actions" data-zoom-alt="Friday opening recap with extracted tasks linked back to transcript sources.">
+              <img src="screenshots/outcomes.png" alt="Friday opening recap with extracted tasks linked back to transcript sources." width="1152" height="880" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">04 / 08</span>
+            <h3>Summary &amp; actions</h3>
+            <p>Review a concise recap and verify extracted tasks against the exact transcript lines that produced them before copying or exporting.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-minutes" class="tour-panel" role="tabpanel" aria-labelledby="tab-minutes" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/minutes.png" data-zoom-title="Minutes" data-zoom-alt="Structured meeting minutes covering opening hours, step-free access and desk shifts.">
+              <img src="screenshots/minutes.png" alt="Structured meeting minutes covering opening hours, step-free access and desk shifts." width="1152" height="752" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">05 / 08</span>
+            <h3>Editable minutes</h3>
+            <p>Draft minutes, compare regenerated sections with your edits and approve the version you want to find in search.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-search" class="tour-panel" role="tabpanel" aria-labelledby="tab-search" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/search.png" data-zoom-title="Local search" data-zoom-alt="Local search for lift showing matches across transcripts, an action item and approved minutes.">
+              <img src="screenshots/search.png" alt="Local search for lift showing matches across transcripts, an action item and approved minutes." width="1152" height="824" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">06 / 08</span>
+            <h3>Local search</h3>
+            <p>Pressing Enter searches your local SQLite workspace across transcripts, notes, actions and minutes. Nothing is sent over the network just to find what was said.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-ask" class="tour-panel" role="tabpanel" aria-labelledby="tab-ask" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/ask.png" data-zoom-title="Review before sending" data-zoom-alt="Ask AI confirmation dialog showing the question, provider destination and two transcript excerpts with cancel or send options.">
+              <img src="screenshots/ask.png" alt="Ask AI confirmation dialog showing the question, provider destination and two transcript excerpts with cancel or send options." width="576" height="632" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">07 / 08</span>
+            <h3>Review before anything leaves your PC</h3>
+            <p>Ask AI shows the exact destination, question and transcript excerpts before sending. If the excerpts or destination change, the app asks again. You can revoke outbound permissions anytime in Settings.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-followups" class="tour-panel" role="tabpanel" aria-labelledby="tab-followups" data-tour-panel hidden>
+          <div class="tour-image-wrap">
+            <button class="tour-image-btn" type="button" data-zoom-src="screenshots/followups.png" data-zoom-title="Follow-ups across meetings" data-zoom-alt="Open tasks across meetings with links back to the meetings they came from.">
+              <img src="screenshots/followups.png" alt="Open tasks across meetings with links back to the meetings they came from." width="1152" height="880" loading="lazy" decoding="async">
+            </button>
+          </div>
+          <div class="tour-details">
+            <span class="tour-step num">08 / 08</span>
+            <h3>Follow-ups across meetings</h3>
+            <p>Track open commitments across your meeting library, jump back to the meeting where each task was agreed, and carry unfinished items into the next call.</p>
+            <div class="tour-nav">
+              <button class="btn btn-secondary" type="button" data-tour-step="prev">Previous</button>
+              <button class="btn btn-secondary" type="button" data-tour-step="next">Next screen</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="tour-note">These screens preview the next release. Names and conversations are fictional.</p>
+      </div>
+    </section>
+
+    <section id="privacy" class="section" aria-labelledby="privacy-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="privacy-heading">What stays on your PC?</h2>
+          <a class="section-meta" href="https://github.com/joactr/meeting-assistant/blob/main/docs/privacy.md">Read the privacy guide</a>
+        </div>
+
+        <div class="two-col">
+          <ul class="rule-list">
+            <li><strong>No account, no analytics, no auto-join.</strong> Explicit Start authorizes capture for that meeting only. Calendar reminders open preparation and never start recording.</li>
+            <li><strong>Local storage and transcription.</strong> Transcripts and notes live in <code>workspace.sqlite3</code> under your Windows user profile. Audio retention is off by default; turn it on only if you want replay.</li>
+            <li><strong>Optional AI.</strong> For summaries and questions, run a model locally with Ollama or choose a cloud provider. Ask AI shows the destination and proposed excerpts before you send them.</li>
+            <li><strong>Check your version.</strong> See the <a href="https://github.com/joactr/meeting-assistant/blob/main/docs/privacy.md">privacy guide</a> for storage, provider permissions and changes coming in the next release.</li>
+          </ul>
+
+          <div class="stack">
+            <div class="notice">
+              <strong>Protect your PC.</strong> The database and any saved audio are readable by processes running under your Windows account. Use disk encryption and protect access to your account.
+            </div>
+            <div class="notice notice-warn">
+              <strong>Consent is still yours.</strong> Capturing device audio keeps a bot out of the participant list, but recording and transcription laws still apply. Always tell participants and get permission before starting.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare" class="section" aria-labelledby="compare-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="compare-heading">How it compares to Otter, Fireflies and Granola</h2>
+          <span class="section-meta">Bot-free capture does not mean local processing</span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <caption class="visually-hidden">Factual comparison of Meeting Assistant, Otter.ai, Fireflies.ai and Granola based on primary vendor documentation</caption>
+            <thead>
+              <tr>
+                <th scope="col">Dimension</th>
+                <th scope="col" class="col-ma">Meeting Assistant</th>
+                <th scope="col">Otter.ai</th>
+                <th scope="col">Fireflies.ai</th>
+                <th scope="col">Granola</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Capture method</th>
+                <td class="col-ma">Windows device audio &amp; mic (no bot)</td>
+                <td>Meeting bot or bot-free desktop app; mobile apps for in-person</td>
+                <td>Meeting bot, Chrome extension (botless), desktop &amp; mobile apps</td>
+                <td>Bot-free device audio on macOS &amp; Windows; mobile apps</td>
+              </tr>
+              <tr>
+                <th scope="row">Where transcription runs</th>
+                <td class="col-ma">On your PC (Whisper, Parakeet, Phonon, Cohere); cloud optional</td>
+                <td>Cloud service</td>
+                <td>Cloud servers</td>
+                <td>Cloud providers (e.g. Deepgram, Assembly); AI via OpenAI/Anthropic</td>
+              </tr>
+              <tr>
+                <th scope="row">Account &amp; storage</th>
+                <td class="col-ma">No account; SQLite on your PC; audio off by default</td>
+                <td>Account required; transcripts &amp; recordings stored on AWS</td>
+                <td>Cloud workspace with account</td>
+                <td>Notes and transcripts in the cloud; desktop audio is not saved</td>
+              </tr>
+              <tr>
+                <th scope="row">Pricing &amp; license</th>
+                <td class="col-ma">Free, MIT license. Optional cloud providers may charge.</td>
+                <td>Free Basic with usage limits; paid team plans</td>
+                <td>Free plan with storage limits; paid team plans</td>
+                <td>Free Basic with limited history; paid team plans</td>
+              </tr>
+              <tr>
+                <th scope="row">Best fit</th>
+                <td class="col-ma">Local transcription and search on Windows</td>
+                <td>Shared workspaces and mobile recording</td>
+                <td>CRM integrations and team analytics</td>
+                <td>Collaborative notes across Mac and Windows</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="compare-footnote">
+          <p>All four tools offer a way to capture a call without a meeting bot. The difference is where the audio goes. With Meeting Assistant, once you download a local model, you can disconnect from the internet and still transcribe and search.</p>
+          <ul class="sources-list" aria-label="Primary vendor documentation sources">
+            <li>Sources (checked Dec 2026):</li>
+            <li><a href="https://otter.ai/pricing">Otter Pricing</a></li>
+            <li><a href="https://otter.ai/privacy-security">Otter Privacy &amp; Security</a></li>
+            <li><a href="https://otter.ai/blog/bot-free-ai-notetakers">Otter Bot-Free Capture</a></li>
+            <li><a href="https://fireflies.ai/pricing">Fireflies Pricing</a></li>
+            <li><a href="https://fireflies.ai/desktop">Fireflies Desktop</a></li>
+            <li><a href="https://guide.fireflies.ai/articles/6176608577-free-tier-features">Fireflies Free Plan</a></li>
+            <li><a href="https://www.granola.ai/pricing">Granola Pricing</a></li>
+            <li><a href="https://www.granola.ai/security">Granola Security &amp; Privacy</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="start" class="section" aria-labelledby="start-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="start-heading">Get started on Windows</h2>
+          <span class="section-meta">Windows 11 x64 · CPU works out of the box · optional NVIDIA GPU pack</span>
+        </div>
+
+        <ol class="steps">
+          <li class="step-item">
+            <span class="step-num num">01</span>
+            <h3>Install the app</h3>
+            <p>Download and run <code>Meeting-Assistant-Setup.exe</code> from the latest GitHub release. Because beta builds are currently unsigned, Windows SmartScreen may show a warning.</p>
+          </li>
+          <li class="step-item">
+            <span class="step-num num">02</span>
+            <h3>Download a local model</h3>
+            <p>Start with the recommended model in Setup. Select Review download to inspect its size and license before downloading. Summaries are optional and can be skipped.</p>
+          </li>
+          <li class="step-item">
+            <span class="step-num num">03</span>
+            <h3>Start your first meeting</h3>
+            <p>Open New meeting, select Microphone and computer audio for calls on Teams, Zoom, Meet or Discord, confirm everyone's permission, and select Start recording.</p>
+          </li>
+        </ol>
+
+        <div class="download-band">
+          <div>
+            <h3>Meeting Assistant for Windows 11 x64</h3>
+            <p>Direct installer from GitHub Releases. Runtimes and model weights are downloaded separately on demand, pinned to exact revisions. For headsets, ensure your call app and Meeting Assistant use the same Windows output device.</p>
+          </div>
+          <div class="download-band-actions">
+            <a class="btn btn-primary" href="https://github.com/joactr/meeting-assistant/releases/latest/download/Meeting-Assistant-Setup.exe">Download for Windows x64</a>
+            <a class="btn btn-secondary" href="https://github.com/joactr/meeting-assistant/releases">All releases</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="faq-heading">Common questions</h2>
+          <a class="section-meta" href="https://github.com/joactr/meeting-assistant/blob/main/docs/troubleshooting.md">Troubleshooting guide</a>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Do I need a GPU?</summary>
+            <div class="faq-body">
+              <p>No. Local transcription runs on your CPU. An optional NVIDIA GPU pack is available if you want faster Whisper or Cohere transcription on supported hardware.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Can I use it completely offline?</summary>
+            <div class="faq-body">
+              <p>Yes. After downloading a local model and its runtime, you can record, transcribe, take notes and search without an internet connection. Cloud summary providers still require a connection.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Do I need a paid API key?</summary>
+            <div class="faq-body">
+              <p>No. Local transcription and local search need no key. For summaries, minutes and Ask AI, you can run a local model with Ollama or connect a cloud provider that may charge for usage.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Where are my meetings stored?</summary>
+            <div class="faq-body">
+              <p>In Windows File Explorer, paste <code>%LOCALAPPDATA%\io.github.joactr.meeting-assistant</code> into the address bar. Transcripts and notes live in <code>workspace.sqlite3</code> and any optional retained audio lives in <code>media</code>.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>What about macOS and Linux?</summary>
+            <div class="faq-body">
+              <p>Windows 11 x64 is the tested beta target. macOS and Linux implementations exist in the repository but remain experimental and untested on real hardware. See <a href="https://github.com/joactr/meeting-assistant/blob/main/docs/platforms.md">docs/platforms.md</a> for status.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Meeting Assistant · Open source under the <a href="https://github.com/joactr/meeting-assistant/blob/main/LICENSE">MIT License</a> · Self-hosted <a href="site/fonts/OFL-LICENSE.txt">Mona Sans</a> · Zero trackers</p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/joactr/meeting-assistant">Repository</a></li>
+        <li><a href="https://github.com/joactr/meeting-assistant/releases">Releases</a></li>
+        <li><a href="https://github.com/joactr/meeting-assistant/blob/main/CHANGELOG.md">Changelog</a></li>
+        <li><a href="https://github.com/joactr/meeting-assistant/blob/main/docs/privacy.md">Privacy</a></li>
+        <li><a href="https://github.com/joactr/meeting-assistant/blob/main/docs/architecture.md">Architecture</a></li>
+        <li><a href="https://github.com/joactr/meeting-assistant/issues">Issues</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" class="lightbox" aria-labelledby="lightbox-title">
+    <div class="lightbox-bar">
+      <span id="lightbox-title" class="lightbox-title"></span>
+      <button id="lightbox-close" class="btn btn-secondary" type="button">Close</button>
+    </div>
+    <div class="lightbox-body">
+      <img id="lightbox-img" src="" alt="">
+    </div>
+  </dialog>
+</body>
+</html>
