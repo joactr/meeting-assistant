@@ -8,13 +8,23 @@ Protected/exclusive playback and RDP/VDI may prevent system capture. A persisten
 lost-source warning means some meeting audio was not captured. Retry that source
 or explicitly continue microphone-only; noise suppression cannot restore it.
 
+## A recording is missing after a restart
+
+The desktop checks saved segments independently. A damaged segment does not
+prevent recovery of intact audio from another meeting. In **Settings → Privacy
+& data → View diagnostics**, expand **Details** and look under `media_recovery`.
+`corrupt_entries` lists the affected segment and meeting IDs when known.
+`pending_purge_markers` counts interrupted deletions, not recoverable audio.
+
 ## Transcription/provider unavailable
 
-Check the selected provider/model and explicit connection test. Missing model,
-authentication, quota, unsupported options and worker startup failure are
-different errors. The app must not silently upload audio elsewhere. Large local
-runtimes/models need explicit prior acquisition for offline use. Optional
-analysis/embedding/diarization failure should not erase persisted transcript.
+Check the selected provider/model and explicit connection test. After restoring
+a backup, connections that are new or whose destination changed are disabled
+until re-saved in AI setup. Missing model, authentication, quota, unsupported
+options and worker startup failure are different errors. The app must not
+silently upload audio elsewhere. Large local runtimes/models need explicit prior
+acquisition for offline use. Optional analysis/embedding/diarization failure
+should not erase persisted transcript.
 
 ## An edit conflicts
 

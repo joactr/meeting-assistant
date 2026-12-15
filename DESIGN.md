@@ -21,7 +21,8 @@ The locked system for the desktop UI (`apps/desktop`). Every Hallmark run reads 
   --font-display, --font-body, --font-outlier: "Mona Sans Variable" (one family, two widths; no mono);
   --radius-card: 0;  --radius-pill: 0;  --rule-hair: 1px;  --shadow-card: lifted surfaces only;
   --display-weight: 300;  --display-stretch: 125%;
-  --container: 1200px;  --control: 36px;  --bar-height: 56px;
+  --container: 1200px;  --control: 36px;  --control-sm: 28px;  --bar-height: 56px;
+  --text-reading: 1.0625rem;  --transcript-gutter: 4.5rem;
 }
 ```
 Spacing, type scale (1.2 from 16px), easings and durations live in `tokens.css`. No literal colour, font or length outside it.

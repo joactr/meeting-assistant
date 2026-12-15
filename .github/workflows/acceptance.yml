@@ -1,0 +1,77 @@
+name: Protected Windows acceptance evidence
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Protected branch or tag to record acceptance evidence for
+        required: true
+        type: string
+      evidence_directory:
+        description: Path on the trusted acceptance runner containing actual acceptance.json and referenced logs
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  record:
+    environment: release-approval
+    runs-on: [self-hosted, Windows, X64, meeting-assistant-release]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+      - name: Verify and stage real acceptance receipt and referenced logs
+        shell: python
+        env:
+          EVIDENCE_DIR: ${{ inputs.evidence_directory }}
+        run: |
+          import hashlib, json, os, pathlib, shutil
+          source = pathlib.Path(os.environ['EVIDENCE_DIR']).resolve()
+          receipt_src = source / 'acceptance.json'
+          if not receipt_src.is_file():
+              raise SystemExit(f'Actual acceptance receipt missing: {receipt_src}')
+          evidence = json.loads(receipt_src.read_text(encoding='utf-8'))
+          required = [*(f'P{n:02}' for n in range(1, 31)), *(f'G{n:02}' for n in range(1, 7))]
+          required += [
+              'capture', 'boundaries', 'crash_durability', 'live_speakers', 'providers',
+              'local_inference', 'recording', 'retranscription', 'vocabulary', 'analysis',
+              'knowledge', 'notes', 'calendar', 'github', 'digests', 'export_backup_import',
+              'ui', 'security', 'update',
+          ]
+          dest = pathlib.Path('artifacts').resolve()
+          dest.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(receipt_src, dest / 'acceptance.json')
+          copied = set()
+          for item in required:
+              record = evidence.get(item, {})
+              if record.get('status') != 'passed' or not record.get('command') or not record.get('output_sha256'):
+                  raise SystemExit(f'{item}: actual passing acceptance evidence missing')
+              rel = pathlib.PurePosixPath(str(record.get('output_file', '')).replace('\\', '/'))
+              if rel.is_absolute() or '..' in rel.parts or not rel.parts or rel.parts[0] != 'artifacts':
+                  raise SystemExit(f'{item}: output_file must be a relative path under artifacts/')
+              rel_under_artifacts = pathlib.Path(*rel.parts[1:])
+              log_src = (source / rel_under_artifacts).resolve()
+              if not log_src.is_relative_to(source) or not log_src.is_file():
+                  raise SystemExit(f'{item}: referenced acceptance log missing: {log_src}')
+              with log_src.open('rb') as stream:
+                  actual_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+              if actual_hash != record['output_sha256']:
+                  raise SystemExit(f'{item}: acceptance log hash mismatch')
+              if rel_under_artifacts not in copied:
+                  log_dst = dest / rel_under_artifacts
+                  log_dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(log_src, log_dst)
+                  copied.add(rel_under_artifacts)
+          print(f'Verified acceptance.json and staged {len(copied)} referenced log file(s)')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: acceptance-evidence
+          path: artifacts
+          if-no-files-found: error

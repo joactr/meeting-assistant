@@ -7,15 +7,16 @@ moment they were said. No bot joins your call, there is no account, and nothing
 is captured until you press Start. An open-source, local alternative to Otter.ai,
 Fireflies or Granola.
 
-**[Download for Windows](https://github.com/joactr/meeting-assistant/releases/latest)** · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
+**[Download for Windows](https://github.com/joactr/meeting-assistant/releases/latest)** · [Changelog](CHANGELOG.md) · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
 
 <p align="center">
   <img src="docs/screenshots/demo.gif" alt="Demo: meeting library, a transcript that scrolls beside your notes, outcomes with actions, one-click minutes, follow-ups across meetings, and keyword search that cites the transcript" width="900">
 </p>
 
 > **Beta, Windows 11 x64.** The installer is not code-signed, so SmartScreen warns on
-> first launch: choose **More info → Run anyway**. Later versions are offered inside the
-> app and are signature-checked before they install.
+> first launch: choose **More info → Run anyway**. Automatic update checks are off by
+> default; when enabled in Settings, later versions are offered inside the app and are
+> signature-checked before they install.
 
 ## Highlights
 
@@ -23,10 +24,11 @@ Fireflies or Granola.
 - **Pick your model.** Whisper small, large-v3 and large-v3-turbo; Parakeet; Phonon-2.5 (25 languages, 156 MB); Cohere Transcribe 2 Nano (450M, 14 languages, 912 MB) and Cohere Transcribe 2 (14 languages, 4.3 GB) — Cohere runs on CPU or an NVIDIA GPU. Models download on demand, pinned to an exact revision, after you accept their license.
 - **Knows who spoke.** Microphone and system audio are captured separately (WASAPI loopback); optional pyannote diarization separates remote speakers. Speakers and text are editable, with revision history and undo.
 - **Actions with receipts.** Actions, decisions, risks and important moments each cite the transcript line they came from, and follow-ups are tracked across meetings. AI summaries and extraction use the LLM you choose: local Ollama, OpenRouter, or your own OpenAI, Anthropic, Gemini or Azure key. Cloud use is opt-in per destination.
-- **Minutes in one click.** **Make minutes** writes Summary, Decisions, Actions and Follow-ups from the transcript and your notes and saves them straight away; edit them afterwards if needed.
+- **Resume from last meeting.** Before recording, review open actions, changed decisions and unanswered questions from the same calendar series, or choose a previous meeting yourself. Follow a source, close a task or add it to the agenda without asking an AI model.
+- **Minutes with version history.** **Make minutes** saves the result in one click. If you edited the minutes, regeneration lets you compare sections and keeps your edits by default. Undo a replacement or restore an earlier version.
 - **Your notes beside the transcript.** The transcript scrolls in its own pane while your notes and the audio player stay in view.
-- **Find anything.** Keyword search, plus optional semantic search and Ask, over every meeting, with answers that cite excerpts.
-- **Keep it yours.** Export Markdown, PDF or SRT; hash-verified backup and restore. Recording audio to disk is off by default.
+- **Search across meetings.** Search and Ctrl+K look locally in transcripts, notes, actions and approved minutes. Quote a phrase or choose **Any word**, **All words** or **Exact phrase** in Filters. Open a result to jump to the matching line or block. Optional meaning search and Ask use transcript passages only.
+- **Keep it yours.** Export Markdown, PDF or SRT; hash-verified backup and restore (restored backups disable new or redirected provider connections until re-saved in AI setup). Recording audio to disk is off by default.
 
 | Meeting library | Follow-ups across meetings |
 |---|---|
@@ -74,9 +76,11 @@ permissions, playback, packaging or update behavior on those systems.
 ## Development
 
 Required toolchains are pinned in `engine/.python-version`,
-`apps/desktop/.node-version` and `rust-toolchain.toml`. Install Python 3.12.10, Node 24.22.1, Rust 1.94.0, uv 0.13.5
-and just 1.59.0. Windows native builds additionally require Visual Studio C++
-build tools and WebView2. Native codec SDK prerequisites are documented in
+`apps/desktop/.node-version` (`apps/desktop/.nvmrc`, Node 24.x via `engines`),
+and `rust-toolchain.toml`. Install Python 3.12.10, Node 24.22.1, Rust 1.94.0, uv 0.13.5
+and just 1.59.0. `just bootstrap` installs dependencies and provisions Playwright's
+Chromium binary for `just smoke`. Windows native builds additionally require Visual
+Studio C++ build tools and WebView2. Native codec SDK prerequisites are documented in
 [platform setup](docs/platforms.md).
 
 ```text
@@ -117,8 +121,10 @@ provider switch is permitted.
 Large models and inference runtimes require explicit acquisition. An empty
 installation is not offline-inference-ready. Connections use user-provided
 credentials and declared destinations; no project-operated inference account
-or company gateway is required. Cloud processing and delivery are distinct
-consents. Read [privacy](docs/privacy.md) before using real meeting data.
+or company gateway is required. Listing models from a remote provider, cloud
+processing, delivery and automatic update checks each require explicit consent
+(update checks are off by default). Read [privacy](docs/privacy.md) before
+using real meeting data.
 
 Source and identity-less developer builds can explicitly install a first-party
 worker into a private, workspace/model-scoped native-code registry. This is a

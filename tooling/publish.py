@@ -70,10 +70,11 @@ class GitHub:
             )
         )
 
-    def upload(self, release_id: int, path: Path) -> dict:
+    def upload(self, release_id: int, path: Path, *, asset_name: str | None = None) -> dict:
         size = path.stat().st_size
         expected_digest = "sha256:" + release.digest(path)
-        endpoint = f"/repos/{self.repository}/releases/{release_id}/assets?name={urllib.parse.quote(path.name, safe='')}"
+        upload_name = asset_name or release.canonical_asset_name(path.name)
+        endpoint = f"/repos/{self.repository}/releases/{release_id}/assets?name={urllib.parse.quote(upload_name, safe='')}"
         connection = http.client.HTTPSConnection("uploads.github.com", timeout=120)
         try:
             connection.putrequest("POST", endpoint)
@@ -97,7 +98,7 @@ class GitHub:
         finally:
             connection.close()
         if asset.get("digest") != expected_digest or asset.get("size") != size:
-            raise RuntimeError(f"Stored GitHub asset failed digest/size check: {path.name}")
+            raise RuntimeError(f"Stored GitHub asset failed digest/size check: {upload_name}")
         self.verify_download(asset["id"], size, expected_digest)
         return {"id": asset["id"], "sha256": expected_digest, "bytes": size}
 
@@ -218,8 +219,51 @@ def verify_runtime_catalogs(config: dict) -> None:
         raise RuntimeError("All seven reviewed, signed Windows CPU runtime packages are required")
 
 
+def collect_release_assets() -> dict[str, Path]:
+    """Build canonical asset_name -> local Path mapping for all release artifacts."""
+    by_name: dict[str, Path] = {}
+
+    def add(name: str, path: Path) -> None:
+        if name in by_name:
+            raise RuntimeError(f"Duplicate release asset name: {name}")
+        by_name[name] = path
+
+    staged = release.load_staged_inventory()
+    if staged:
+        for item in staged:
+            asset_name = str(item["asset_name"])
+            payload = Path(str(item["path"]))
+            add(asset_name, payload)
+            sig_name = item.get("signature_asset_name")
+            if sig_name:
+                sig_path = payload.with_name(str(sig_name))
+                if sig_path.is_file():
+                    add(str(sig_name), sig_path)
+    else:
+        for payload in release.packaged_files():
+            target = release.infer_target(payload)
+            add(release.canonical_asset_name(payload.name, target=target), payload)
+            sig = payload.with_name(payload.name + ".sig")
+            if sig.is_file():
+                add(release.canonical_asset_name(sig.name, target=target), sig)
+    if release.OUTPUT.exists():
+        for path in sorted(release.OUTPUT.iterdir()):
+            if path.is_file() and path.suffix in {".json", ".txt"}:
+                add(release.canonical_asset_name(path.name), path)
+    runtimes = release.ROOT / "artifacts" / "runtimes"
+    if runtimes.exists():
+        for path in sorted(runtimes.rglob("*")):
+            if path.is_file() and (
+                path.suffix == ".zip"
+                or path.name.endswith("catalog.json")
+                or path.name.endswith(".sig")
+            ):
+                add(release.canonical_asset_name(path.name), path)
+    return by_name
+
+
 def assemble(*, publish: bool) -> None:
-    release.check()
+    release.check(require_all_targets=True)
     config = tomllib.loads((release.ROOT / "release.toml").read_text(encoding="utf-8"))
     verify_runtime_catalogs(config)
     repository = config["publisher"]["repository"]
@@ -238,26 +282,7 @@ def assemble(*, publish: bool) -> None:
     if any(item.get("tag_name") == tag for item in releases):
         raise RuntimeError(f"Release {tag} already exists; no asset replacement permitted")
     github.json(f"git/ref/tags/{urllib.parse.quote(tag, safe='')}")
-    artifacts = release.packaged_files()
-    artifacts += [
-        p.with_name(p.name + ".sig") for p in artifacts if p.with_name(p.name + ".sig").is_file()
-    ]
-    artifacts += [
-        p for p in release.OUTPUT.iterdir() if p.is_file() and p.suffix in {".json", ".txt"}
-    ]
-    runtimes = release.ROOT / "artifacts" / "runtimes"
-    if runtimes.exists():
-        artifacts += [
-            p
-            for p in runtimes.rglob("*")
-            if p.is_file()
-            and (p.suffix == ".zip" or p.name.endswith("catalog.json") or p.name.endswith(".sig"))
-        ]
-    by_name: dict[str, Path] = {}
-    for path in artifacts:
-        if path.name in by_name:
-            raise RuntimeError(f"Duplicate release asset name: {path.name}")
-        by_name[path.name] = path
+    by_name = collect_release_assets()
     manifest = json.loads((release.OUTPUT / "latest.json").read_text(encoding="utf-8"))
     for entry in manifest["platforms"].values():
         parsed = urllib.parse.urlsplit(entry["url"])
@@ -278,13 +303,15 @@ def assemble(*, publish: bool) -> None:
             "name": f"Meeting Assistant {version}",
             "body": str(manifest.get("notes", "")),
             "draft": True,
-            "prerelease": "-" in version,
+            # GitHub's releases/latest/download/latest.json excludes prereleases,
+            # so updater-carrying releases are published as normal releases.
+            "prerelease": False,
         },
     )
     release_id = draft["id"]
     uploaded = {}
     for name, path in by_name.items():
-        uploaded[name] = github.upload(release_id, path)
+        uploaded[name] = github.upload(release_id, path, asset_name=name)
     record = {
         "repository": repository,
         "release_id": release_id,
@@ -293,7 +320,11 @@ def assemble(*, publish: bool) -> None:
         "published": False,
     }
     if publish:
-        result = github.json(f"releases/{release_id}", method="PATCH", value={"draft": False})
+        result = github.json(
+            f"releases/{release_id}",
+            method="PATCH",
+            value={"draft": False, "prerelease": False, "make_latest": "true"},
+        )
         if result.get("draft") is not False:
             raise RuntimeError("GitHub did not confirm release publication")
         record["published"] = True

@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from run import ROOT, environment, executable, npm, run
+from run import ROOT, environment, executable, npm, run, run_env
 from websockets.sync.client import connect
 
 
@@ -199,6 +199,18 @@ def main() -> int:
             "--",
             "file-source-smoke",
             str(folder / "native"),
+        )
+        run_env(
+            executable("cargo"),
+            "test",
+            "--locked",
+            "-p",
+            "native-host",
+            "--test",
+            "relay_e2e",
+            "--",
+            "--nocapture",
+            extra_env={"MA_RELAY_E2E_PYTHON": str(Path(sys.executable).resolve())},
         )
         npm("run", "smoke")
     print(

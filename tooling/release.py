@@ -21,6 +21,120 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "artifacts" / "release"
+STAGING_MANIFEST = "target-artifacts.json"
+RELEASE_TARGETS = ("windows-x86_64", "darwin-aarch64", "darwin-x86_64", "linux-x86_64")
+UPDATER_ALIASES = {
+    "windows-x86_64": "windows-x86_64-nsis",
+    "darwin-aarch64": "darwin-aarch64-app",
+    "darwin-x86_64": "darwin-x86_64-app",
+    "linux-x86_64": "linux-x86_64-appimage",
+}
+
+
+def canonical_asset_name(name: str, *, target: str | None = None) -> str:
+    """Return the canonical GitHub release asset filename.
+
+    GitHub replaces spaces in uploaded asset names with dots. macOS updater
+    archives (`.app.tar.gz` and `.app.tar.gz.sig`) do not encode architecture
+    when produced by Tauri, so when `target` is supplied for a macOS target we
+    embed the target before `.app.tar.gz` to keep arm64 and x86_64 distinct.
+    """
+    normalized = name.replace(" ", ".")
+    if target and target.startswith("darwin-"):
+        for suffix in (".app.tar.gz.sig", ".app.tar.gz"):
+            if normalized.endswith(suffix):
+                stem = normalized[: -len(suffix)]
+                if not stem.endswith(f"-{target}"):
+                    return f"{stem}-{target}{suffix}"
+                return normalized
+    return normalized
+
+
+def is_updater_payload(path: Path) -> bool:
+    return path.suffix in {".exe", ".AppImage"} or path.name.endswith(".app.tar.gz")
+
+
+def infer_target(path: Path) -> str | None:
+    if path.suffix == ".exe":
+        return "windows-x86_64"
+    if path.suffix == ".AppImage":
+        return "linux-x86_64"
+    if path.name.endswith(".app.tar.gz"):
+        if "aarch64" in path.name or "arm64" in path.name:
+            return "darwin-aarch64"
+        return "darwin-x86_64"
+    return None
+
+
+def host_target() -> str:
+    import platform
+
+    system = {"Windows": "windows", "Darwin": "darwin", "Linux": "linux"}.get(platform.system())
+    architecture = {
+        "AMD64": "x86_64",
+        "x86_64": "x86_64",
+        "arm64": "aarch64",
+        "aarch64": "aarch64",
+    }.get(platform.machine())
+    if system is None or architecture is None:
+        raise RuntimeError("Unsupported native host platform")
+    return f"{system}-{architecture}"
+
+
+def load_staged_inventory(bundle_root: Path | None = None) -> list[dict[str, object]]:
+    """Load target-aware artifact inventory entries from staged manifests."""
+    root = bundle_root or (ROOT / "target/release/bundle")
+    if not root.exists():
+        return []
+    entries: list[dict[str, object]] = []
+    for manifest_file in sorted(root.rglob(f"*{STAGING_MANIFEST}")):
+        data = json.loads(manifest_file.read_text(encoding="utf-8"))
+        for item in data.get("artifacts", []):
+            asset_path = (manifest_file.parent / str(item["asset_name"])).resolve()
+            entries.append({**item, "path": asset_path})
+    return entries
+
+
+def stage(target: str, destination: Path) -> Path:
+    """Stage canonicalized artifacts and a target-aware inventory manifest."""
+    destination.mkdir(parents=True, exist_ok=True)
+    staged_entries: list[dict[str, object]] = []
+    seen_names: set[str] = set()
+    for payload in packaged_files():
+        asset_name = canonical_asset_name(payload.name, target=target)
+        if asset_name in seen_names:
+            raise RuntimeError(f"Duplicate staged asset name: {asset_name}")
+        seen_names.add(asset_name)
+        dest_payload = destination / asset_name
+        shutil.copyfile(payload, dest_payload)
+        entry: dict[str, object] = {
+            "target": target,
+            "asset_name": asset_name,
+            "original_name": payload.name,
+            "bytes": dest_payload.stat().st_size,
+            "sha256": digest(dest_payload),
+            "updater": is_updater_payload(payload),
+        }
+        signature = payload.with_name(payload.name + ".sig")
+        if signature.is_file():
+            sig_name = canonical_asset_name(signature.name, target=target)
+            if sig_name in seen_names:
+                raise RuntimeError(f"Duplicate staged signature name: {sig_name}")
+            seen_names.add(sig_name)
+            shutil.copyfile(signature, destination / sig_name)
+            entry["signature_asset_name"] = sig_name
+        staged_entries.append(entry)
+    if OUTPUT.exists():
+        for inventory_file in sorted(OUTPUT.iterdir()):
+            if inventory_file.is_file() and inventory_file.name != "latest.json":
+                shutil.copyfile(inventory_file, destination / f"{target}-{inventory_file.name}")
+    manifest_path = destination / f"{target}-{STAGING_MANIFEST}"
+    manifest_path.write_text(
+        json.dumps({"schema_version": 1, "target": target, "artifacts": staged_entries}, indent=2)
+        + "\n",
+        encoding="utf-8",
+    )
+    return manifest_path
 
 
 def digest(path: Path) -> str:
@@ -189,43 +303,64 @@ def inventory() -> None:
     )
 
 
-def manifest() -> None:
+def _updater_entries(target: str | None = None) -> list[tuple[str, str, Path, Path]]:
+    """Return (target, canonical_asset_name, payload_path, signature_path) tuples."""
+    staged = load_staged_inventory()
+    if staged:
+        results: list[tuple[str, str, Path, Path]] = []
+        for item in staged:
+            if not item.get("updater"):
+                continue
+            item_target = str(item["target"])
+            if target and item_target != target:
+                continue
+            payload = Path(str(item["path"]))
+            sig_name = item.get("signature_asset_name")
+            sig_path = (
+                payload.with_name(str(sig_name))
+                if sig_name
+                else payload.with_name(payload.name + ".sig")
+            )
+            results.append((item_target, str(item["asset_name"]), payload, sig_path))
+        return results
+    results = []
+    for path in packaged_files():
+        if not is_updater_payload(path):
+            continue
+        inferred = target or infer_target(path)
+        if inferred is None:
+            continue
+        asset = canonical_asset_name(path.name, target=inferred)
+        results.append((inferred, asset, path, path.with_name(path.name + ".sig")))
+    return results
+
+
+def manifest(target: str | None = None) -> None:
     config = tomllib.loads((ROOT / "release.toml").read_text(encoding="utf-8"))
     repository = config.get("publisher", {}).get("repository", "")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise RuntimeError("Set the actual publisher.repository before generating release URLs")
     version = config["version"]
     platforms = {}
-    for path in packaged_files():
-        if path.suffix == ".exe":
-            target, alias = "windows-x86_64", "windows-x86_64-nsis"
-        elif path.suffix == ".AppImage":
-            target, alias = "linux-x86_64", "linux-x86_64-appimage"
-        elif path.name.endswith(".app.tar.gz"):
-            architecture = "aarch64" if "aarch64" in path.name or "arm64" in path.name else "x86_64"
-            target = f"darwin-{architecture}"
-            alias = f"{target}-app"
-        else:
-            continue
-        signature_file = path.with_name(path.name + ".sig")
+    for item_target, asset, _path, signature_file in _updater_entries(target=target):
+        if item_target not in UPDATER_ALIASES:
+            raise RuntimeError(f"Unsupported updater target: {item_target}")
         if not signature_file.is_file():
             raise RuntimeError(f"Missing actual updater signature: {signature_file}")
         signature = signature_file.read_text(encoding="utf-8").strip()
         decoded = base64.b64decode(signature, validate=True)
         if not decoded.startswith(b"untrusted comment:"):
             raise RuntimeError(f"Invalid Tauri signature encoding: {signature_file}")
-        if target in platforms:
+        if item_target in platforms:
             raise RuntimeError(
-                f"Multiple updater payloads for {target}; select one release artifact"
+                f"Multiple updater payloads for {item_target}; select one release artifact"
             )
-        # GitHub stores uploaded asset names with spaces replaced by dots.
-        asset = path.name.replace(" ", ".")
         item = {
             "url": f"https://github.com/{repository}/releases/download/v{version}/{asset}",
             "signature": signature,
         }
-        platforms[target] = item
-        platforms[alias] = item
+        platforms[item_target] = item
+        platforms[UPDATER_ALIASES[item_target]] = item
     if not platforms:
         raise RuntimeError("No signed updater artifacts available")
     data = {
@@ -240,9 +375,16 @@ def manifest() -> None:
     print(f"Generated manifest from {len(platforms) // 2} signed artifacts: {destination}")
 
 
-def check() -> None:
+def check(target: str | None = None, *, require_all_targets: bool = False) -> None:
     config = tomllib.loads((ROOT / "release.toml").read_text(encoding="utf-8"))
     failures = []
+    staged = load_staged_inventory()
+    for entry in staged:
+        asset_path = Path(str(entry["path"]))
+        if not asset_path.is_file():
+            failures.append(f"staged artifact missing: {entry['asset_name']}")
+        elif digest(asset_path) != entry.get("sha256"):
+            failures.append(f"staged artifact digest mismatch: {entry['asset_name']}")
     publisher = config.get("publisher", {})
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", publisher.get("repository", "")):
         failures.append("publisher.repository must identify the real public GitHub repository")
@@ -350,25 +492,53 @@ def check() -> None:
     manifest_path = OUTPUT / "latest.json"
     if not manifest_path.exists():
         raise RuntimeError("Generated updater manifest missing; published asset URLs not verified")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for target, entry in manifest.get("platforms", {}).items():
+    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    platforms = manifest_data.get("platforms", {})
+    for entry_target, entry in platforms.items():
         if not entry.get("url", "").startswith(
             "https://github.com/" + publisher["repository"] + "/releases/download/"
         ):
-            raise RuntimeError(f"Untrusted/missing version-tagged asset URL for {target}")
+            raise RuntimeError(f"Untrusted/missing version-tagged asset URL for {entry_target}")
         if not entry.get("signature"):
-            raise RuntimeError(f"Missing signature contents for {target}")
-    if not manifest.get("platforms", {}).get("windows-x86_64"):
-        raise RuntimeError("Windows updater manifest entry missing")
+            raise RuntimeError(f"Missing signature contents for {entry_target}")
+    if require_all_targets:
+        required_targets = list(RELEASE_TARGETS)
+    elif target:
+        required_targets = [target]
+    else:
+        required_targets = [host_target()]
+    missing_targets = [t for t in required_targets if not platforms.get(t)]
+    if missing_targets:
+        raise RuntimeError(
+            "Updater manifest missing required target(s): " + ", ".join(missing_targets)
+        )
     print("Actual installer signatures and required acceptance receipts verified")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["dependencies", "inventory", "manifest", "check"])
+    parser.add_argument(
+        "command", choices=["dependencies", "inventory", "manifest", "check", "stage"]
+    )
+    parser.add_argument("--target", help="Explicit release target (e.g. darwin-aarch64)")
+    parser.add_argument(
+        "--all-targets",
+        action="store_true",
+        help="Require every configured release target in latest.json (assembly check)",
+    )
+    parser.add_argument("--output", type=Path, help="Destination directory for stage")
     args = parser.parse_args()
     try:
-        globals()[args.command]()
+        if args.command == "manifest":
+            manifest(target=args.target)
+        elif args.command == "check":
+            check(target=args.target, require_all_targets=args.all_targets)
+        elif args.command == "stage":
+            if not args.target or not args.output:
+                raise RuntimeError("stage requires --target and --output")
+            stage(args.target, args.output)
+        else:
+            globals()[args.command]()
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

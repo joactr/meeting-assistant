@@ -21,14 +21,17 @@ still rejects an unsigned installer; this mode does not satisfy official release
 
 **One-command local release (Windows):** `just release-local 1.0.0-beta.2` (or `python tooling/run.py release-local VERSION`)
 bumps the app version, rebuilds and catalog-signs only runtime packs whose
-`worker.py`, `uv.lock` or worker protocol differ from the hashes in their signed
-descriptor (unchanged packs keep their earlier release URLs, so never delete old
-release assets), packages the updater-signed installer, writes `latest.json`,
-commits, tags, pushes and publishes the GitHub release as "latest" after all
-assets are uploaded and byte-verified. It needs a clean `main`, a GitHub
-credential in git's credential helper, and `catalog-signing-key.pem` plus
-`updater.key` in `MEETING_RELEASE_KEYS` (default `~/.meeting-assistant-release`).
-Run `just check` and `just test` first; the script does not.
+`worker.py`, `uv.lock`, worker protocol, packaging scripts (`workers/build.py`,
+`workers/notices.py`), source descriptor or worker interpreter differ from the
+hashes in their signed descriptor (unchanged packs keep their earlier release URLs,
+so never delete old release assets), packages the updater-signed installer, writes
+`latest.json`, commits, tags, pushes and publishes the GitHub release as "latest"
+after all assets are uploaded and byte-verified. It needs a clean `main`, a GitHub
+credential in git's credential helper, `catalog-signing-key.pem` plus `updater.key`
+in `MEETING_RELEASE_KEYS` (default `~/.meeting-assistant-release`), and externally
+authored artifact-bound license review files (`<catalog filename>.review.json`) in
+`MEETING_RUNTIME_LICENSE_AUDIT_DIRECTORY` (default `MEETING_RELEASE_KEYS/reviews`)
+for any rebuilt runtime packs. Run `just check` and `just test` first; the script does not.
 
 Windows builds prioritize System32 Visual C runtimes over unrelated SDK DLLs
 on PATH. Worker NumPy imports must precede the control-input reader: importing
@@ -39,11 +42,13 @@ payloads. Windows uses NSIS payload plus `.sig`; macOS updater payloads are app
 archives rather than DMG installer bytes; Linux uses AppImage. Signature fields
 contain complete Tauri signature file contents. URLs are version-tagged assets
 under the configured real repository. GitHub stores asset names with spaces as
-dots, so manifest URLs use the dotted name. The app checks
-`releases/latest/download/latest.json` shortly after start, daily and at most hourly
-on focus, then asks the user before installing. GitHub's "latest" excludes
-pre-releases, so updater-carrying releases must be published as normal releases.
-Turning off automatic checks or enabling privacy mode in Settings stops all update requests.
+dots, so manifest URLs use the dotted name. Automatic update checks are opt-in
+and disabled by default. When enabled in Settings (and privacy mode is off), the
+app checks `releases/latest/download/latest.json` shortly after start, daily and
+at most hourly on focus, then asks the user before installing. GitHub's "latest"
+excludes pre-releases, so updater-carrying releases must be published as normal
+releases. Turning off automatic checks or enabling privacy mode in Settings stops
+all update requests.
 
 `just release-check` rejects missing publisher input, installer signatures,
 required real acceptance receipts and manifest entries. It verifies updater
@@ -79,16 +84,20 @@ a warning. Release verification runs
 `just release-check` or be published.
 
 Supply an existing protected tag matching `release.toml` and the ID of a
-successful same-commit acceptance run containing `acceptance-evidence` (the
-actual `acceptance.json` plus referenced logs). `tooling/release_inputs.py`
-rejects unrelated commits, PR/fork runs, missing environment protection and
-unconfigured publisher identities before evidence is downloaded.
+successful same-commit acceptance run (produced by `.github/workflows/acceptance.yml`)
+containing `acceptance-evidence` (the actual `acceptance.json` plus referenced logs).
+`tooling/release_inputs.py` rejects unrelated commits, PR/fork runs, missing
+environment protection and unconfigured publisher identities before evidence is
+downloaded.
 
-The workflow builds on each real target, verifies actual local signatures and
-receipt hashes, builds the five isolated CPU runtime packages without model
-weights, then stages globally unique artifacts and inventories. This workflow
-has not been run in the current environment: no signing runners, protected
-repository/environment or maintainer credentials are provisioned here.
+The workflow first builds the seven isolated CPU runtime packages without model
+weights on each target, finalizes and signs their catalogs with externally supplied
+artifact-bound reviews, embeds those finalized descriptors into `engine/catalog/runtimes`
+before freezing each target's engine and native installers, verifies target-specific
+signatures and receipt hashes, and stages canonicalized target-aware artifact
+inventories for assembly. This workflow has not been run in the current environment:
+no signing runners, protected repository/environment or maintainer credentials are
+provisioned here.
 
 `tooling/publish.py` refuses network effects without `--allow-network`; creating
 a remote draft is itself an explicit external action. It rejects an existing
@@ -126,7 +135,7 @@ with one `<catalog filename>.review.json` for each built artifact. Reviewers
 inspect the native-job artifacts and provision these reviews before approving
 the assembly job. `MEETING_CATALOG_SIGNING_KEY_FILE` stays on the trusted runner.
 The publisher independently verifies signatures, artifact-bound approval,
-actual archive bytes and public URLs before any remote operation; all five
+actual archive bytes and public URLs before any remote operation; all seven
 Windows CPU worker families are required. Inventory alone is not approval.
 
 The rebuilt Windows Whisper CPU executable transcribed synthetic English speech

@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to Meeting Assistant are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- **Resume from last meeting** shows open actions, decision changes and unanswered questions with their sources. Use the calendar series or pick a previous meeting, mark tasks done or add items to the agenda once.
+- Regenerating minutes offers a section-by-section comparison when there are manual edits. Keep edits by default, undo changes or restore a saved version.
+- `apps/desktop/.nvmrc` pinning Node `24.22.1` alongside `.node-version` and `package.json` `engines` (`>=24 <25`) for development.
+- PR CI runtime smoke (`python tooling/run.py smoke`) with cached Playwright Chromium across CI targets.
+- Workspace epoch on every engine event (schema migration 008). Restoring a backup rotates it, so the desktop resets its event cursor and discards stale drafts deterministically.
+- End-to-end test of the real Rust event relay against the real engine WebSocket, run as part of the smoke.
+- **Quick find (Ctrl+K)** across meetings, projects, transcripts, notes, actions and approved minutes. On Search, Ctrl+K refocuses the query. Keyword search supports source filters, quoted phrases and any/all word matching.
+- **Capture readiness before Start:** shows sources with a level test, transcription status, local or remote destination, whether audio is saved, and model download progress.
+- **Closing summary on Outcomes:** note draft status, processing stage and recovery, minutes and export in one place. After Stop, a status line shows the real processing stage, with View processing and Retry.
+- Model downloads can be cancelled. Retry cancels and restarts the download, resuming from partial files, and progress stays visible in the top bar after Continue in background.
+- Indexed, cursor-based keyword search pages in SQLite. Going back restores the submitted query, filters, page and scroll position without resending Ask requests.
+- Follow-ups link to their source meeting, can show dismissed items, match assignees ignoring case, and offer Clear filters.
+- Settings drafts survive tab switches, are marked Unsaved changes, and leaving Settings with unsaved edits asks first.
+- Notes: a per-block actions menu, Alt+Up/Down reordering and Undo after removing a block.
+- Splitting a transcript line uses a cursor position and a readable time.
+
+### Changed
+- **Automatic update checks are now opt-in by default.** Fresh installations keep automatic update checks disabled until enabled in Settings.
+- **Listing remote models now requires explicit consent.** Choosing **List models** in AI setup asks for confirmation before contacting a remote provider endpoint.
+- **Backup restore connection policy.** After restoring a backup, provider connections that are new or whose destination changed are disabled until re-saved in AI setup; restoring your own backup on the same machine keeps unchanged connections working.
+- **Provider API key storage.** New API keys are stored in the OS credential vault and verified by reading them back. If the vault is unavailable, saving a key fails with a clear error instead of writing plaintext. On startup, existing keys in `secrets.json` are migrated automatically. An entry that fails to migrate stays in the file, is reported in diagnostics and is retried on the next start. An engine running without the desktop host can still read legacy keys but cannot store new ones.
+- **Promoting analysis after speaker changes.** Promoting a candidate generated before a speaker identity changed (for example after adopting a voice profile) is rejected as stale; regenerate it first.
+- **Development Node.js version.** Node 24 (`24.22.1`, pinned in `apps/desktop/.nvmrc` and `apps/desktop/.node-version`) is required for development.
+- Local and release build tooling now packages and verifies all seven CPU worker families with artifact-bound license review files, and downloads `pyannote/speaker-diarization-community-1` from the ungated mirror without requiring Hugging Face credentials.
+- **One New meeting entry.** The top bar has a single New meeting button. Its dialog offers Start now (primary) and Create meeting, both using the typed name and options.
+- **Ctrl+Shift+M asks before stopping a recording.**
+- Make minutes saves pending notes first, and stops on a notes conflict.
+- Notes conflicts show a readable comparison with Use newer notes and Save my notes instead.
+- Ollama `*cloud` models are treated as remote and ask for consent. Onboarding always offers Use another provider and has a single close button.
+- Import audio defaults to the configured transcription profile, offers Set up transcription when there is none, and names the real destination.
+- Ask citations show the meeting title. Changing the project in Search removes meetings from other projects.
+- Playing from a transcript timestamp uses the player's speed and muted sources.
+- Start shows an inline error with Retry devices and Audio settings when devices or settings fail to load.
+- Plain-English copy: Your note, Questions and reminders, Generate suggestions. Timestamps without seconds. Capture alerts name the affected source; raw codes go under Technical details.
+- Shortcuts dialog columns aligned (Ctrl+,). The brand hides below 48rem. New tokens: reading size, compact control height, transcript gutter.
+
+### Fixed
+- Search and Quick find jump to the matched transcript line rather than the start of its surrounding passage. Meaning-only matches show an approximate interval.
+- Post-meeting briefings use the selected meeting and agenda and display the saved analysis. **Generate now** saves a manual digest without advancing the schedule or sending it. Upcoming events exclude ended and cancelled occurrences.
+- Deleting a recording, deleting its meeting or expiring audio now removes the recovery metadata too. On restart, damaged segments are listed in diagnostics without blocking other recordings.
+- **Capture stop and pause no longer lose the final utterance.** Stopping or pausing capture now flushes pending audio before closing the capture stream.
+- **Notes drafts survive slow connections.** Unsaved note edits are retained across transient connection slowness or remounts and are cleared only when switching or restoring a workspace.
+- Transcript search and playback state stay synchronized across pages and meetings, and double-clicking Save on transcript edits no longer submits duplicate requests.
+- AI provider streams that stall or trickle now fail at the overall request deadline instead of hanging past it.
+- Native capture uses explicit lifecycle states. Pausing or resuming after capture has stopped now returns an error instead of a false success that recorded nothing.
+- Settings: edits made during a save are no longer lost, a conflicting remote change can no longer be silently overwritten, and Try again resubmits instead of discarding edits.
+- The recording status region announces only state changes, not the clock and level meters.
+- Transcript: the find counter says when search is incomplete, and a failed page shows one error, not two.
+- Minutes no longer says Not processed yet when minutes exist. Projects shows No briefings yet / No digest runs yet. List models explains why it is disabled. The meeting picker Retry works with the keyboard. The transcript find bar wraps on narrow windows.
+
+### Security
+- **Provider endpoint validation.** Local/LAN `http://` endpoints remain accepted, while endpoint URLs containing embedded credentials (`user:pass@`), query strings, or fragments are rejected.
+- **Backup restore safeguards.** Restored backups cannot silently activate new or redirected remote provider connections without explicit re-save in AI setup.
+- **OS credential vault storage.** Provider API keys are moved out of plaintext workspace `secrets.json` into the OS credential vault whenever available.

@@ -8,9 +8,16 @@ A calendar reminder opens preparation and must never start recording.
 
 SQLite and retained media are readable by processes with access to the user's
 OS account. The application does not claim workspace encryption; use OS disk
-encryption and appropriate account controls. Provider/OAuth credentials belong
-in the native OS credential vault, never the WebView, SQL or exported settings.
-An unavailable vault must not fall back to a plaintext secrets file.
+encryption and appropriate account controls. Provider API keys and OAuth tokens
+are stored in the native OS credential vault, never in SQL or exported settings;
+they are excluded from backups and removed when their connection or profile is
+removed or replaced. Legacy API keys from earlier installs stored in a
+workspace `secrets.json` file are automatically migrated into the OS vault on
+startup (with round-trip verification) and the plaintext file is deleted once
+empty; any entry that cannot be migrated stays in `secrets.json`, raises a
+local diagnostic/attention notice, and is retried on the next launch. Headless
+or engine-only runs without a native host continue to read existing legacy
+`secrets.json` entries but cannot store new API keys in plaintext.
 
 Live recording retention is off by default. When enabled, the default is seven
 days with separate source tracks and a 10 GiB workspace media cap. Recordings

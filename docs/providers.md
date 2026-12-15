@@ -3,7 +3,13 @@
 Connections identify an adapter, endpoint and opaque native-vault secret
 reference. Model profiles identify actual models/deployments/artifact revisions.
 Task policies select profiles and explicit fallback order per task. No fallback
-is enabled merely because another provider is configured.
+is enabled merely because another provider is configured. Listing models from a
+remote provider requires explicit consent before contacting that endpoint. After
+restoring a backup, connections that are new or whose destination changed are
+disabled until re-saved in AI setup (restoring your own backup on the same
+machine keeps unchanged connections enabled). Local/LAN `http://` endpoints are
+accepted, while endpoint URLs with embedded credentials, query strings or
+fragments are rejected.
 
 ## Required protocols
 
@@ -120,5 +126,6 @@ compatibility. Keep tokens and historical meeting text out of test logs.
 
 Local inference acceptance uses actual reviewed runtime/model artifacts and
 licensed audio. Absent assets return actionable unavailable errors, not a mock
-transcript or hidden first-use download. Community-1 acquisition additionally
-needs user acceptance of upstream gated terms and appropriate HF credentials.
+transcript or hidden first-use download. Community-1 is downloaded from
+pyannote's ungated mirror (`pyannote-community/speaker-diarization-community-1`)
+after explicit user license acceptance and requires no Hugging Face credentials.

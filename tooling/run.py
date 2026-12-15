@@ -49,6 +49,16 @@ def environment() -> dict[str, str]:
     return env
 
 
+def run_env(
+    *args: str, cwd: Path = ROOT, timeout: int = 1800, extra_env: dict[str, str] | None = None
+) -> None:
+    print("+ " + subprocess.list2cmdline(args), flush=True)
+    env = environment()
+    if extra_env:
+        env.update(extra_env)
+    subprocess.run(args, cwd=cwd, env=env, timeout=timeout, check=True)
+
+
 def executable(name: str) -> str:
     found = shutil.which(name, path=environment()["PATH"])
     if found is None:
@@ -57,8 +67,7 @@ def executable(name: str) -> str:
 
 
 def run(*args: str, cwd: Path = ROOT, timeout: int = 1800) -> None:
-    print("+ " + subprocess.list2cmdline(args), flush=True)
-    subprocess.run(args, cwd=cwd, env=environment(), timeout=timeout, check=True)
+    run_env(*args, cwd=cwd, timeout=timeout)
 
 
 def uv(*args: str) -> None:
@@ -69,13 +78,13 @@ def py(*args: str) -> None:
     uv("run", "--frozen", "python", *args)
 
 
-def npm(*args: str) -> None:
+def npm(*args: str, extra_env: dict[str, str] | None = None) -> None:
     # Invoke npm-cli.js through node: npm.cmd via cmd.exe breaks on paths containing spaces.
     node = Path(executable("node"))
     cli = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
     if not cli.is_file():  # POSIX layout: <prefix>/bin/node, <prefix>/lib/node_modules
         cli = node.parent.parent / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js"
-    run(str(node), str(cli), *args, cwd=DESKTOP)
+    run_env(str(node), str(cli), *args, cwd=DESKTOP, extra_env=extra_env)
 
 
 def release_config() -> dict:
@@ -98,9 +107,18 @@ def bootstrap() -> None:
             )
     uv("sync", "--frozen")
     npm("ci")
+    install_browser()
     run(executable("cargo"), "fetch", "--locked")
     generate()
     py(str(ROOT / "tooling" / "native_prepare.py"), "--download")
+
+
+def install_browser() -> None:
+    """Install Playwright's pinned Chromium browser required by `smoke`."""
+    args = ["exec", "--", "playwright", "install", "chromium"]
+    if sys.platform.startswith("linux") and os.environ.get("CI"):
+        args.insert(4, "--with-deps")
+    npm(*args)
 
 
 def generate() -> None:
@@ -211,8 +229,13 @@ def package() -> None:
     py(str(ROOT / "tooling" / "release.py"), "inventory")
 
 
-def release_check() -> None:
-    py(str(ROOT / "tooling" / "release.py"), "check")
+def release_check(target: str | None = None, *, all_targets: bool = False) -> None:
+    args = [str(ROOT / "tooling" / "release.py"), "check"]
+    if target:
+        args.extend(["--target", target])
+    if all_targets:
+        args.append("--all-targets")
+    py(*args)
 
 
 def dev_engine() -> None:
@@ -221,7 +244,26 @@ def dev_engine() -> None:
 
 
 def dev() -> None:
-    npm("exec", "--", "tauri", "dev")
+    venv_bin = ENGINE / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    python_exe = venv_bin / ("python.exe" if os.name == "nt" else "python")
+    if not python_exe.is_file():
+        raise GateError(
+            f"Engine virtualenv Python missing at {python_exe}; run `just bootstrap` first"
+        )
+    resources = ROOT / "dist" / "native"
+    if not resources.is_dir():
+        raise GateError(f"Native resources missing at {resources}; run `just bootstrap` first")
+    engine_command = [str(python_exe.resolve()), "-m", "meeting_assistant"]
+    npm(
+        "exec",
+        "--",
+        "tauri",
+        "dev",
+        extra_env={
+            "MA_DEV_ENGINE_COMMAND": json.dumps(engine_command),
+            "MA_DEV_RESOURCES": str(resources.resolve()),
+        },
+    )
 
 
 def fetch_model(model: str) -> None:
@@ -251,6 +293,12 @@ def main() -> int:
     parser.add_argument(
         "value", nargs="?", help="model ID for fetch-model, version for release-local"
     )
+    parser.add_argument("--target", help="Explicit release target for release-check")
+    parser.add_argument(
+        "--all-targets",
+        action="store_true",
+        help="Require all configured release targets in release-check",
+    )
     args = parser.parse_args()
     ARTIFACTS.mkdir(exist_ok=True)
     started = time.time()
@@ -266,6 +314,8 @@ def main() -> int:
             import release_local
 
             release_local.main(args.value)
+        elif args.command == "release-check":
+            release_check(target=args.target, all_targets=args.all_targets)
         else:
             globals()[args.command.replace("-", "_")]()
         status = 0
