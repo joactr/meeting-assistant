@@ -201,14 +201,36 @@ describe('Search & Follow-ups UX improvements', () => {
 
   it('M6: Ask citations display meeting title and navigate with utterance URL search param', async () => {
     const user = userEvent.setup();
-    localStorage.setItem('ask-excerpt-consent', '1');
     invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
       const op = args?.command?.operation_id;
       if (op === 'setup.status') return { llm_ready: true, asr_ready: true };
       if (op === 'projects.list' || op === 'meetings.list') return { items: [] };
+      if (op === 'ask.preview') {
+        return {
+          query: 'When is launch?',
+          destination: 'openai:https://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+          execution: 'remote',
+          fallbacks: [],
+          excerpts: [
+            {
+              source_id: 'utt-42',
+              meeting_id: 'm-launch',
+              meeting_title: 'Launch Sync',
+              start_ms: 65000,
+              end_ms: 70000,
+              source_revision: 1,
+              text: 'Launch is set for Friday.',
+            },
+          ],
+          excerpt_count: 1,
+          review_fingerprint: 'fp-launch-1',
+          retrieval_mode: 'keyword',
+        };
+      }
       if (op === 'ask.query') {
         return {
-          item: { id: 'ask-1', answer: 'Launch is set for Friday.', insufficient_evidence: 0 },
+          item: { id: 'ask-1', answer: 'Launch is set for Friday.', insufficient_evidence: 0, destination: 'openai:https://api.openai.com/v1' },
           citations: [
             {
               id: 'cit-1',
@@ -229,7 +251,9 @@ describe('Search & Follow-ups UX improvements', () => {
     const { router } = renderWithRoutes('/search');
 
     await user.type(await screen.findByLabelText('Query'), 'When is launch?');
-    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await user.click(screen.getByRole('button', { name: 'Ask AI…' }));
+    expect(await screen.findByText('openai:https://api.openai.com/v1 (gpt-4o-mini)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send to AI' }));
 
     const citationLink = await screen.findByRole('link', { name: /Launch Sync at 01:05/ });
     expect(citationLink).toBeInTheDocument();

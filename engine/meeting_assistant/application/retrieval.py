@@ -10,12 +10,18 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
+from meeting_assistant.application.inference.policies import resolve_policy
 from meeting_assistant.application.routing import task_policy
 from meeting_assistant.application.transcripts import active_run, all_items
 from meeting_assistant.domain.errors import AppError, require
-from meeting_assistant.domain.model import canonical, fingerprint, new_id
+from meeting_assistant.domain.model import canonical, fingerprint, new_id, now_ms
 from meeting_assistant.domain.ports import CommandRegistry
-from meeting_assistant.infrastructure.providers.contracts import ProviderError
+from meeting_assistant.infrastructure.providers.contracts import (
+    Connection,
+    ModelProfile,
+    ProviderError,
+)
+from meeting_assistant.infrastructure.providers.registry import resolve_capabilities
 
 if TYPE_CHECKING:
     from meeting_assistant.workspace import Workspace
@@ -781,7 +787,7 @@ def _keyword_matches(
 
 
 def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
-    async def search(p: dict[str, Any]) -> dict[str, Any]:
+    async def search(p: dict[str, Any], *, local_only: bool = False) -> dict[str, Any]:
         query, mode, match_mode, sources, limit = _validate_search_request(p)
         match_expr, groups = _parse_search_query(query, match_mode)
 
@@ -819,6 +825,8 @@ def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
             descriptor = w.inference.embedding_descriptor(policy)
         except (AppError, ProviderError) as exc:
             return _keyword_fallback("Embedding configuration is unavailable: " + exc.code)
+        if (local_only or p.get("local_only")) and descriptor.get("execution") != "local":
+            return _keyword_fallback("Showing exact matches to keep your search on this computer.")
         generations = w.list(
             "embedding_generations", {"state": "active", "fingerprint": descriptor["fingerprint"]}
         )
@@ -929,9 +937,9 @@ def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
 
     r["search.query"] = search
 
-    async def ask(p: dict[str, Any]) -> dict[str, Any]:
+    async def _prepare_ask(p: dict[str, Any], *, local_only: bool = False) -> dict[str, Any]:
         # Ask is strictly transcript-only; never send local notes/actions/minutes into Ask evidence.
-        result = await search({**p, "sources": ["transcript"], "limit": 100})
+        result = await search({**p, "sources": ["transcript"], "limit": 100}, local_only=local_only)
         selected: list[dict[str, Any]] = []
         budget = int(p.get("context_char_budget", 24000))
         seen: set[tuple[str, int, int]] = set()
@@ -957,63 +965,207 @@ def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
             selected.append(item)
         allowed: dict[str, dict[str, Any]] = {}
         snapshot_revisions: dict[str, tuple[int, str | None]] = {}
+        deduped: list[dict[str, Any]] = []
+        for item in selected:
+            sid = str(item["utterance_id"] or item["start_utterance_id"])
+            if sid in allowed:
+                continue
+            utterance = w.require_item("utterances", sid)
+            source = {**item, "source_id": sid, "source_revision": utterance["text_revision"]}
+            allowed[sid] = source
+            deduped.append(source)
+            meeting_row = w.get("meetings", item["meeting_id"])
+            active_run_row = w.connection.execute(
+                "SELECT id FROM transcript_runs WHERE meeting_id=? AND state='active'",
+                (item["meeting_id"],),
+            ).fetchone()
+            snapshot_revisions[item["meeting_id"]] = (
+                meeting_row["transcript_revision"] if meeting_row else -1,
+                active_run_row["id"] if active_run_row else None,
+            )
+        selected = deduped
+        evidence: list[dict[str, Any]] = [
+            {
+                "id": item["source_id"],
+                "source_id": item["source_id"],
+                "meeting_id": item["meeting_id"],
+                "meeting_title": item.get("meeting_title"),
+                "text": item["excerpt"],
+                "start_ms": int(item.get("chunk_start_ms", item["start_ms"])),
+                "end_ms": int(item.get("chunk_end_ms", item["end_ms"])),
+                "revision": item["source_revision"],
+                "source_revision": item["source_revision"],
+            }
+            for item in selected
+        ]
+        return {
+            "result": result,
+            "selected": selected,
+            "allowed": allowed,
+            "snapshot_revisions": snapshot_revisions,
+            "evidence": evidence,
+        }
+
+    def _resolve_ask_route(p: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        require(
+            w.inference is not None,
+            "ai_unconfigured",
+            "Ask requires a selected AI provider; keyword search remains available.",
+            status=503,
+        )
+        policy = p.get("policy") or task_policy(w, "ask", {"project_id": p.get("project_id")})
+        require(
+            bool(policy),
+            "policy_required",
+            "Choose a model for questions in Settings.",
+            status=422,
+        )
+        assert policy is not None
+        try:
+            resolved = resolve_policy(w, policy)
+            conn = resolved["connection"]
+            prof = resolved["profile"]
+            execution = resolve_capabilities(
+                Connection.model_validate(conn), ModelProfile.model_validate(prof)
+            ).execution
+            route_info = {
+                "destination": conn.get("destination"),
+                "model": prof.get("model"),
+                "adapter": conn.get("adapter"),
+                "execution": execution,
+                "policy_revision": resolved.get("revision"),
+                "scope": resolved.get("scope", "workspace"),
+                "data_classes": list(resolved.get("data_classes", [])),
+                "fallbacks": [
+                    {
+                        "destination": fb["connection"].get("destination"),
+                        "model": fb["profile"].get("model"),
+                        "adapter": fb["connection"].get("adapter"),
+                    }
+                    for fb in resolved.get("fallbacks", [])
+                ],
+            }
+        except ProviderError as exc:
+            status = 503 if exc.code in ("model_missing", "connection_disabled") else 422
+            raise AppError(exc.code, exc.message, status=status) from None
+        return policy, route_info
+
+    def _ask_review_fingerprint(
+        p: dict[str, Any], evidence: list[dict[str, Any]], route_info: dict[str, Any]
+    ) -> str:
+        return fingerprint(
+            {
+                "query": p["query"],
+                "scope": {
+                    key: p[key]
+                    for key in ("project_id", "meeting_ids", "from_date", "to_date", "mode")
+                    if key in p and p[key] not in (None, "", [])
+                },
+                "route": route_info,
+                "evidence": evidence,
+            }
+        )
+
+    def _has_active_consent(route_info: dict[str, Any]) -> bool:
+        if route_info.get("execution") == "local":
+            return True
+        destination = route_info.get("destination")
+        if not destination:
+            return False
+        scope = route_info.get("scope", "workspace")
+        classes = set(route_info.get("data_classes") or ["historical_text", "historical_excerpts"])
+        return any(
+            c["destination_fingerprint"] == destination
+            and c.get("revoked_at") is None
+            and c["scope"] == scope
+            and classes <= set(c["data_classes"])
+            for c in w.list("consents")
+        )
+
+    async def ask_preview(p: dict[str, Any]) -> dict[str, Any]:
+        prepared = await _prepare_ask(p, local_only=True)
+        _, route_info = _resolve_ask_route(p)
+        evidence = prepared["evidence"]
+        result = prepared["result"]
+        effective_p = {**p, "mode": result["retrieval_mode"]}
+        review_fp = _ask_review_fingerprint(effective_p, evidence, route_info)
+        return {
+            "query": p["query"],
+            "destination": route_info["destination"],
+            "model": route_info["model"],
+            "adapter": route_info["adapter"],
+            "execution": route_info["execution"],
+            "fallbacks": route_info["fallbacks"],
+            "consent_granted": _has_active_consent(route_info),
+            "data_classes": route_info["data_classes"],
+            "scope": route_info["scope"],
+            "excerpts": [
+                {
+                    "source_id": item["source_id"],
+                    "meeting_id": item["meeting_id"],
+                    "meeting_title": item.get("meeting_title") or "",
+                    "start_ms": item["start_ms"],
+                    "end_ms": item["end_ms"],
+                    "source_revision": item["source_revision"],
+                    "text": item["text"],
+                }
+                for item in evidence
+            ],
+            "excerpt_count": len(evidence),
+            "total_chars": sum(len(item["text"]) for item in evidence),
+            "review_fingerprint": review_fp,
+            "retrieval_mode": result["retrieval_mode"],
+            "fallback_reason": result.get("fallback_reason"),
+        }
+
+    async def ask(p: dict[str, Any]) -> dict[str, Any]:
+        # When confirming a reviewed preview, use local-only retrieval so no unreviewed remote
+        # embedding call happens before review_fingerprint validation.
+        expected_fp = p.get("review_fingerprint")
+        prepared = await _prepare_ask(p, local_only=expected_fp is not None)
+        result = prepared["result"]
+        selected = prepared["selected"]
+        allowed = prepared["allowed"]
+        snapshot_revisions = prepared["snapshot_revisions"]
+        evidence = prepared["evidence"]
+        destination_label: str | None = None
         if not selected:
             answer = "Insufficient evidence: no relevant passages were found in the selected scope."
             insufficient = True
             output: dict[str, Any] = {}
             citations: list[dict[str, Any] | str] = []
         else:
-            require(
-                w.inference is not None,
-                "ai_unconfigured",
-                "Ask requires a selected AI provider; keyword search remains available.",
-                status=503,
-            )
-            assert w.inference is not None
-            from meeting_assistant.application.routing import task_policy
-
-            policy = p.get("policy") or task_policy(w, "ask", {"project_id": p.get("project_id")})
-            require(
-                bool(policy),
-                "policy_required",
-                "Choose an Ask model and historical-evidence consent.",
-                status=422,
-            )
-            assert policy is not None
-            # Use one citation identity contract: source_id is the unique passage identity.
-            deduped: list[dict[str, Any]] = []
-            for item in selected:
-                sid = str(item["utterance_id"] or item["start_utterance_id"])
-                if sid in allowed:
-                    continue
-                utterance = w.require_item("utterances", sid)
-                source = {**item, "source_id": sid, "source_revision": utterance["text_revision"]}
-                allowed[sid] = source
-                deduped.append(source)
-                meeting_row = w.get("meetings", item["meeting_id"])
-                active_run = w.connection.execute(
-                    "SELECT id FROM transcript_runs WHERE meeting_id=? AND state='active'",
-                    (item["meeting_id"],),
-                ).fetchone()
-                snapshot_revisions[item["meeting_id"]] = (
-                    meeting_row["transcript_revision"] if meeting_row else -1,
-                    active_run["id"] if active_run else None,
+            policy, route_info = _resolve_ask_route(p)
+            destination_label = route_info.get("destination")
+            if expected_fp is not None:
+                effective_p = {**p, "mode": result["retrieval_mode"]}
+                current_fp = _ask_review_fingerprint(effective_p, evidence, route_info)
+                require(
+                    isinstance(expected_fp, str) and expected_fp == current_fp,
+                    "ask_review_changed",
+                    "The destination or matching excerpts changed since you reviewed them. Review again before sending.",
+                    status=409,
                 )
-            selected = deduped
-            evidence: list[dict[str, Any]] = [
-                {
-                    "id": item["source_id"],
-                    "source_id": item["source_id"],
-                    "meeting_id": item["meeting_id"],
-                    "meeting_title": item.get("meeting_title"),
-                    "text": item["excerpt"],
-                    "start_ms": int(item.get("chunk_start_ms", item["start_ms"])),
-                    "end_ms": int(item.get("chunk_end_ms", item["end_ms"])),
-                    "revision": item["source_revision"],
-                    "source_revision": item["source_revision"],
-                }
-                for item in selected
-            ]
+            if (
+                p.get("historical_excerpt_consent") is True
+                and route_info.get("execution") != "local"
+                and route_info.get("destination")
+                and not _has_active_consent(route_info)
+            ):
+                with w.transaction():
+                    w.put(
+                        "consents",
+                        new_id(),
+                        {
+                            "purpose": "ask",
+                            "destination_fingerprint": route_info["destination"],
+                            "data_classes": route_info["data_classes"]
+                            or ["historical_text", "historical_excerpts"],
+                            "scope": route_info["scope"],
+                            "accepted_at": now_ms(),
+                        },
+                    )
+            assert w.inference is not None
             output = await w.inference.generate(
                 "ask",
                 evidence,
@@ -1023,6 +1175,7 @@ def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
                     "scope": {key: p[key] for key in ("project_id", "meeting_ids") if key in p},
                 },
             )
+            destination_label = output.get("destination", destination_label)
             response = output.get("result", output)
             answer = response.get("answer", "")
             insufficient = bool(response.get("insufficient_evidence", False))
@@ -1068,12 +1221,12 @@ def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
             stale_meetings: set[str] = set()
             for meeting_id, (snap_rev, snap_run) in snapshot_revisions.items():
                 meeting_row = w.get("meetings", meeting_id)
-                active_run = w.connection.execute(
+                active_run_row = w.connection.execute(
                     "SELECT id FROM transcript_runs WHERE meeting_id=? AND state='active'",
                     (meeting_id,),
                 ).fetchone()
                 current_rev = meeting_row["transcript_revision"] if meeting_row else -1
-                current_run = active_run["id"] if active_run else None
+                current_run = active_run_row["id"] if active_run_row else None
                 if current_rev != snap_rev or current_run != snap_run:
                     stale_meetings.add(meeting_id)
             stale_utterances: set[str] = set()
@@ -1120,11 +1273,16 @@ def register_retrieval(w: Workspace, r: CommandRegistry) -> None:
                 )
                 stored.append({**stored_row, "meeting_title": source.get("meeting_title") or ""})
             return {
-                "item": item,
+                "item": {
+                    **item,
+                    **({"destination": destination_label} if destination_label else {}),
+                },
                 "citations": stored,
                 "stale": answer_stale,
+                "destination": destination_label,
                 "retrieval_mode": result["retrieval_mode"],
                 "fallback_reason": result.get("fallback_reason"),
             }
 
+    r["ask.preview"] = ask_preview
     r["ask.query"] = ask

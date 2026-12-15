@@ -6,6 +6,7 @@
 
 /* Meeting page: the record on the left, your notes in a ruled margin column on wide windows. */
 .meeting {
+  position: relative;
   display: grid;
   gap: var(--space-xl);
   min-width: 0;
@@ -22,14 +23,54 @@
 
 .margin {
   min-width: 0;
-  padding-top: var(--space-lg);
-  border-top: var(--rule-hair) solid var(--color-rule);
 }
 
-/* The margin column draws its own rule; its first panel adds none. */
-.margin > section:first-child {
+.notesSheet > section:first-child {
   padding-top: 0;
   border-top: 0;
+}
+
+.notesToggle, .closeNotes {
+  display: none;
+}
+
+@media (width < 64rem) {
+  .record [role="tablist"] {
+    margin-right: var(--space-4xl);
+  }
+
+  .notesToggle, .closeNotes {
+    display: inline-flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .notesSheet {
+    display: none;
+  }
+
+  .notesSheet[data-open="true"] {
+    display: block;
+    position: fixed;
+    z-index: var(--z-sticky-nav);
+    inset: var(--bar-height) 0 0 auto;
+    width: min(100%, 24rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-lg);
+    background: var(--color-sheet);
+    border-left: var(--rule-hair) solid var(--color-rule-2);
+    box-shadow: var(--shadow-card);
+  }
+
+  .closeNotes {
+    top: var(--space-md);
+    right: var(--space-md);
+    width: var(--control);
+    padding: 0;
+    border-color: transparent;
+  }
 }
 
 @media (min-width: 64rem) {
@@ -41,9 +82,12 @@
   .margin {
     position: sticky;
     top: calc(var(--bar-height) + var(--space-lg));
-    padding: 0 0 0 var(--space-lg);
-    border-top: 0;
+    padding-left: var(--space-lg);
     border-left: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .notesSheet + section {
+    margin-top: var(--space-xl);
   }
 }
 
@@ -634,14 +678,6 @@ span.timestamp {
   font-size: var(--text-lg);
 }
 
-.searchActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm) var(--space-md);
-  margin-top: var(--space-sm);
-}
-
 .searchSources {
   display: flex;
   flex-wrap: wrap;
@@ -956,27 +992,6 @@ span.timestamp {
 
 .conflictBlock p {
   color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-/* Post-stop closing workspace strip on Outcomes. */
-.closingBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm) var(--space-md);
-  padding: var(--space-sm) 0;
-  margin-bottom: var(--space-md);
-  border-bottom: var(--rule-hair) solid var(--color-rule-2);
-}
-
-.closingMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-  color: var(--color-ink-2);
   font-size: var(--text-sm);
 }
 

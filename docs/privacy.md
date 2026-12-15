@@ -36,6 +36,13 @@ calendar access, model/runtime acquisition, GitHub handoff, Slack/SMTP delivery
 and update checks have distinct scopes. An endpoint/model/data-class change
 can require renewed consent. A loopback proxy is not proof of local inference.
 
+In the desktop app, Enter searches locally. If meaning search needs a remote
+provider, the app uses keyword matches instead. **Ask AI…** shows the question,
+transcript excerpts and destination before sending. A change to the reviewed
+excerpts or destination requires another review. Sending to an external
+provider saves permission for that destination. Revoke it in **Settings →
+Privacy & data → Outbound permissions**.
+
 Actions extracted by AI are not authorization to create issues or deliver mail.
 Review the destination and payload. A timed-out remote write may have succeeded;
 unknown-send state must not trigger a blind duplicate retry.

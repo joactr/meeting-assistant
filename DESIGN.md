@@ -41,7 +41,7 @@ Spacing, type scale (1.2 from 16px), easings and durations live in `tokens.css`.
 - Accent is only for the primary action, the selected tab or nav link, focus, a link's hover and the live recording state.
 
 ## Layout
-- Every screen reflows with the window: rows wrap their actions under the text, filter bars wrap, settings and grids fall to one column, the notes margin column drops under the record below 64rem, the brand hides below 48rem.
+- Every screen reflows with the window: rows wrap their actions under the text, filter bars wrap, settings and grids fall to one column, and the brand hides below 48rem. Below 64rem, Notes opens the same editor in a temporary panel beside the meeting tabs. Escape returns focus to Notes without losing the reading position.
 
 ## Copy
 - Titles only: no subtitles, eyebrows or helper paragraphs under headings. Short plain English, sentence case.

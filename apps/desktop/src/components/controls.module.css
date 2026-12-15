@@ -65,10 +65,15 @@
 }
 
 /* Fields in the bar size like the library filters instead of filling the line. */
-.disclosureBar > div {
+.disclosureBar > div:not(.segmentedField) {
   flex: 1 1 12rem;
   width: auto;
   max-width: 18rem;
+}
+
+.disclosureBar > .segmentedField {
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .disclosureBar > .disclosureToggle {
@@ -263,6 +268,8 @@
 
 .segmented {
   display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   min-width: 0;
   margin: 0;
   padding: 0;

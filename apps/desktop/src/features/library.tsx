@@ -5,6 +5,7 @@ import { nativeAvailable, nativeRequest, request } from '../lib/bridge';
 import { useResource } from '../lib/queries';
 import { useAllMeetings } from '../lib/paged-query';
 import { date, humanize, id, item, items, label, object, text, when, type Payload } from '../lib/data';
+import { FilterDisclosure } from '../components/controls';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar } from '../components/ui';
 import { VirtualList } from '../components/virtual-list';
 import { PrepareEvent, SeriesMeetings } from './connections';
@@ -13,24 +14,40 @@ import { useInterface } from '../lib/ui-store';
 import styles from './workspace.module.css';
 
 export const LANGUAGES = [['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['nl', 'Dutch'], ['ca', 'Catalan'], ['pl', 'Polish'], ['ja', 'Japanese'], ['zh', 'Chinese'], ['ko', 'Korean'], ['ar', 'Arabic'], ['hi', 'Hindi'], ['ru', 'Russian']] as const;
+
+const CAPTURE_SOURCE_LABEL: Record<string, string> = {
+  both: 'Microphone + computer audio',
+  mic: 'Microphone only',
+  system: 'Computer audio only',
+};
+
 export function NewMeeting({ trigger = 'New meeting', plain = false }: { trigger?: ReactNode; plain?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [sourceOverride, setSourceOverride] = useState('');
   const navigate = useNavigate();
   const setAutoStart = useInterface((state) => state.setAutoStart);
-  const projects = useResource('projects.list');
-  const setup = useResource('setup.status');
+  const projects = useResource('projects.list', {}, open);
+  const setup = useResource('setup.status', {}, open);
+  const settings = useResource('settings.get', {}, open);
   const languageSelectable = object(setup.data?.asr).language_selectable === true;
+  const stored = item(settings.data);
+  const saved = object(stored.nonsecret_settings ?? stored.settings);
+  const defaultSource = text(object(saved.capture).mode, 'both');
+  const effectiveSource = sourceOverride || defaultSource;
+  const sourceSummary = CAPTURE_SOURCE_LABEL[effectiveSource];
   // Both buttons submit the same form, so name, project and options apply to either path;
   // the submitter decides whether capture starts right away.
   const startAfterCreate = useRef(true);
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button data-testid="new-meeting" className={plain ? undefined : buttonClass.primary}>{trigger}</button>} title="New meeting">
+  return <Modal open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSourceOverride(''); }} trigger={<button data-testid="new-meeting" className={plain ? undefined : buttonClass.primary}>{trigger}</button>} title="New meeting">
     <div onSubmitCapture={(event) => { startAfterCreate.current = (event.nativeEvent as SubmitEvent).submitter?.dataset.intent !== 'create'; }}><CommandForm operation="meetings.create" fields={[
       { name: 'title', label: 'Meeting name (optional)' },
       { name: 'project_id', label: 'Project', type: 'select', advanced: true, options: [{ value: '', label: 'No project' }, ...items(projects.data).filter((row) => !row.archived_at).map((row) => ({ value: id(row), label: label(row) }))] },
       ...(languageSelectable ? [{ name: 'language', label: 'Language', type: 'select' as const, advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'auto', label: 'Detect automatically' }, ...LANGUAGES.map(([value, name]) => ({ value, label: name }))] }] : []),
       { name: 'source', label: 'Capture', type: 'select', advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'both', label: 'Microphone and computer audio' }, { value: 'mic', label: 'Microphone only' }, { value: 'system', label: 'Computer audio only' }] },
       { name: 'pre_briefing', label: 'Agenda', type: 'textarea', advanced: true },
-    ]} mapPayload={(payload) => { const { pre_briefing, ...meeting } = payload; return { ...meeting, config: { human_agenda: pre_briefing ?? '' } }; }} submit="Start now" extraActions={<button type="submit" data-intent="create" disabled={!nativeAvailable()}>Create meeting</button>} onSuccess={(result) => { const meetingId = id(item(result)); setOpen(false); if (startAfterCreate.current) setAutoStart(meetingId); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); }} /></div>
+    ]} onValuesChange={(values) => setSourceOverride(text(values.source))} mapPayload={(payload) => { const { pre_briefing, ...meeting } = payload; return { ...meeting, config: { human_agenda: pre_briefing ?? '' } }; }} submit="Start recording" extraActions={({ pending }) => <button type="submit" data-intent="create" disabled={pending || !nativeAvailable()}>Create without recording</button>} onSuccess={(result) => { const meetingId = id(item(result)); setOpen(false); setSourceOverride(''); if (startAfterCreate.current) setAutoStart(meetingId); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); }}>
+      {settings.isSuccess && sourceSummary && <p className={styles.resumeEmpty}>Recording sources: {sourceSummary}</p>}
+    </CommandForm></div>
   </Modal>;
 }
 
@@ -128,12 +145,59 @@ export function LibraryPage() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [previous, setPrevious] = useState<(string | null)[]>([]);
   const projects = useResource('projects.list');
+  const setup = useResource('setup.status');
   const openProjects = items(projects.data).filter((row) => !row.archived_at);
   const payload: Payload = { limit: 100, ...(project ? { project_id: project } : {}), ...(status ? { state: status } : {}), ...(fromDate ? { from_date: fromDate } : {}), ...(cursor ? { cursor } : {}) };
   const query = useResource('meetings.list', payload);
   const reset = (): void => { setCursor(null); setPrevious([]); };
+  const activeFilters = [project, status, fromDate].filter(Boolean).length;
+  const hasFilters = activeFilters > 0;
+  const clearFilters = (): void => { setProject(''); setStatus(''); setFromDate(''); reset(); };
+  const rows = items(query.data);
+  const emptyWithoutFilters = query.isSuccess && rows.length === 0 && !hasFilters;
+  const asrMissing = setup.data?.asr_ready === false;
   return <><PageHeader title="Library" /><TabSet label="Library views" tabs={[
-    { label: 'Meetings', content: <div><div className={styles.filters}><FieldInput field={{ name: 'project', label: 'Project', type: 'select', options: [{ value: '', label: 'All projects' }, ...openProjects.map((row) => ({ value: id(row), label: label(row) }))] }} value={project} onChange={(value) => { setProject(text(value)); reset(); }} /><FieldInput field={{ name: 'status', label: 'Status', type: 'select', options: ['', ...Object.keys(STATE_LABEL)].map((value) => ({ value, label: STATE_LABEL[value] ?? 'All statuses' })) }} value={status} onChange={(value) => { setStatus(text(value)); reset(); }} /><FieldInput field={{ name: 'from', label: 'From date', type: 'date' }} value={fromDate} onChange={(value) => { setFromDate(text(value)); reset(); }} /><ImportMeeting /></div><AsyncView query={query}>{(data) => { const rows = items(data); return rows.length === 0 ? (project || status || fromDate ? <Empty title="No meetings match these filters"><button onClick={() => { setProject(''); setStatus(''); setFromDate(''); reset(); }}>Clear filters</button></Empty> : <Empty title="No meetings yet" />) : <><div className={styles.tableHeader}><span>Meeting</span><span>Last updated</span></div><VirtualList rows={rows} label="Meeting history" render={(row) => { const state = text(row.state ?? row.status, 'draft'); const project = text(items(projects.data).find((p) => id(p) === row.project_id)?.name); return <article className={styles.listRow}><div><Link className={styles.meetingTitle} to="/meeting/$meetingId" params={{ meetingId: id(row) }}>{label(row)}</Link><p>{project ? `${project}, ` : ''}{when(row.started_at ?? row.created_at)}</p></div><div>{FLAGGED.has(state) && <Badge tone={state === 'interrupted' || state === 'attention_required' ? 'warning' : state === 'recording' ? 'success' : 'neutral'}>{STATE_LABEL[state]}</Badge>}<p>{when(row.updated_at ?? row.created_at)}</p></div></article>; }} />{(previous.length > 0 || Boolean(data.next_cursor)) && <Toolbar><button disabled={previous.length === 0} onClick={() => { setCursor(previous[previous.length - 1] ?? null); setPrevious((current) => current.slice(0, -1)); }}>Previous page</button><button disabled={!data.next_cursor} onClick={() => { setPrevious((current) => [...current, cursor]); setCursor(text(data.next_cursor)); }}>Next page</button><small>{rows.length} meetings</small></Toolbar>}</>; }}</AsyncView></div> },
+    { label: 'Meetings', content: <div>
+      {!emptyWithoutFilters && <FilterDisclosure title="Filters" count={activeFilters} bar={<>{hasFilters && <button type="button" className={buttonClass.quiet} onClick={clearFilters}>Clear filters</button>}<ImportMeeting /></>}>
+        <FieldInput field={{ name: 'project', label: 'Project', type: 'select', options: [{ value: '', label: 'All projects' }, ...openProjects.map((row) => ({ value: id(row), label: label(row) }))] }} value={project} onChange={(value) => { setProject(text(value)); reset(); }} />
+        <FieldInput field={{ name: 'status', label: 'Status', type: 'select', options: ['', ...Object.keys(STATE_LABEL)].map((value) => ({ value, label: STATE_LABEL[value] ?? 'All statuses' })) }} value={status} onChange={(value) => { setStatus(text(value)); reset(); }} />
+        <FieldInput field={{ name: 'from', label: 'From date', type: 'date' }} value={fromDate} onChange={(value) => { setFromDate(text(value)); reset(); }} />
+      </FilterDisclosure>}
+      <AsyncView query={query}>{(data) => {
+        const meetingRows = items(data);
+        if (meetingRows.length === 0) {
+          if (hasFilters) {
+            return <Empty title="No meetings match these filters" />;
+          }
+          return <Empty title="No meetings yet">
+            <p>{asrMissing ? 'Set up transcription above before you record or import audio.' : 'Choose New meeting to record a call, or import an audio file.'}</p>
+            <Toolbar><ImportMeeting /></Toolbar>
+          </Empty>;
+        }
+        return <>
+          <div className={styles.tableHeader}><span>Meeting</span><span>Last updated</span></div>
+          <VirtualList rows={meetingRows} label="Meeting history" render={(row) => {
+            const state = text(row.state ?? row.status, 'draft');
+            const projectName = text(items(projects.data).find((p) => id(p) === row.project_id)?.name);
+            return <article className={styles.listRow}>
+              <div>
+                <Link className={styles.meetingTitle} to="/meeting/$meetingId" params={{ meetingId: id(row) }}>{label(row)}</Link>
+                <p>{projectName ? `${projectName}, ` : ''}{when(row.started_at ?? row.created_at)}</p>
+              </div>
+              <div>
+                {FLAGGED.has(state) && <Badge tone={state === 'interrupted' || state === 'attention_required' ? 'warning' : state === 'recording' ? 'success' : 'neutral'}>{STATE_LABEL[state]}</Badge>}
+                <p>{when(row.updated_at ?? row.created_at)}</p>
+              </div>
+            </article>;
+          }} />
+          {(previous.length > 0 || Boolean(data.next_cursor)) && <Toolbar>
+            <button disabled={previous.length === 0} onClick={() => { setCursor(previous[previous.length - 1] ?? null); setPrevious((current) => current.slice(0, -1)); }}>Previous page</button>
+            <button disabled={!data.next_cursor} onClick={() => { setPrevious((current) => [...current, cursor]); setCursor(text(data.next_cursor)); }}>Next page</button>
+            <small>{meetingRows.length} meetings</small>
+          </Toolbar>}
+        </>;
+      }}</AsyncView>
+    </div> },
     { label: 'Upcoming', content: <Upcoming /> },
     { label: 'Attention', content: <AttentionQueue /> },
   ]} /></>;

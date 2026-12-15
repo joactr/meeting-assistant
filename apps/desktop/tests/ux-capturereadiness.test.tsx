@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
 import { CaptureControls, CaptureReadiness, MeetingStatus } from '../src/features/capture';
-import { NewMeeting } from '../src/features/library';
+import { LibraryPage, NewMeeting } from '../src/features/library';
 import { useInterface } from '../src/lib/ui-store';
 import type { RecordData } from '../src/lib/data';
 
@@ -268,9 +268,10 @@ describe('Capture readiness UX improvements', () => {
     expect(within(strip).getByText('50%')).toBeInTheDocument();
   });
 
-  it('Top bar New meeting dialog offers Start now inside without a separate ambiguous top-bar button', async () => {
+  it('Top bar New meeting dialog shows real recording sources and starts capture on Start recording', async () => {
     invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
       const op = args?.command?.operation_id;
+      if (op === 'settings.get') return { item: { settings: { capture: { mode: 'mic' } } } };
       if (op === 'meetings.create') return { item: { id: 'm-new', title: 'Now' } };
       return { items: [] };
     });
@@ -279,17 +280,28 @@ describe('Capture readiness UX improvements', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'New meeting' }));
     const dialog = await screen.findByRole('dialog', { name: 'New meeting' });
+    expect(await within(dialog).findByText('Recording sources: Microphone only')).toBeInTheDocument();
+
     fireEvent.change(within(dialog).getByLabelText('Meeting name (optional)'), { target: { value: 'Planning' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start now' }));
+    fireEvent.click(within(dialog).getByText('More options'));
+    fireEvent.change(within(dialog).getByLabelText('Capture'), { target: { value: 'both' } });
+    expect(within(dialog).getByText('Recording sources: Microphone + computer audio')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start recording' }));
 
     await waitFor(() => expect(useInterface.getState().autoStart).toBe('m-new'));
-    const createCall = invoke.mock.calls.find(([, args]) => (args as { command?: { operation_id?: string } })?.command?.operation_id === 'meetings.create');
+    const createCall = invoke.mock.calls.find(([, args]) => {
+      const command = typeof args === 'object' && args !== null && 'command' in args ? args.command : undefined;
+      return typeof command === 'object' && command !== null && 'operation_id' in command && command.operation_id === 'meetings.create';
+    });
     expect(JSON.stringify(createCall)).toContain('Planning');
+    expect(JSON.stringify(createCall)).toContain('"source":"both"');
   });
 
-  it('New meeting Create meeting creates with the typed name without starting capture', async () => {
+  it('New meeting Create without recording creates without starting capture', async () => {
     invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
       const op = args?.command?.operation_id;
+      if (op === 'settings.get') return { item: { settings: { capture: { mode: 'system' } } } };
       if (op === 'meetings.create') return { item: { id: 'm-later', title: 'Later' } };
       return { items: [] };
     });
@@ -297,9 +309,60 @@ describe('Capture readiness UX improvements', () => {
     renderWithRouter(<NewMeeting />, '/');
     fireEvent.click(await screen.findByRole('button', { name: 'New meeting' }));
     const dialog = await screen.findByRole('dialog', { name: 'New meeting' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create meeting' }));
+    expect(await within(dialog).findByText('Recording sources: Computer audio only')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create without recording' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New meeting' })).toBeNull());
     expect(useInterface.getState().autoStart).toBeNull();
+  });
+
+  it('Library hides filters when empty without filters and offers an actionable first step without duplicate setup or New meeting buttons', async () => {
+    invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
+      const op = args?.command?.operation_id;
+      if (op === 'setup.status') return { asr_ready: false };
+      if (op === 'meetings.list') return { items: [] };
+      return { items: [] };
+    });
+
+    renderWithRouter(<LibraryPage />, '/');
+
+    expect(await screen.findByText('No meetings yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Filters/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set up transcription' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New meeting' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Import audio' })).toBeInTheDocument();
+  });
+
+  it('Library groups project, status and date under compact Filters with active count and Clear filters', async () => {
+    invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string; payload?: Record<string, unknown> } }) => {
+      const op = args?.command?.operation_id;
+      const payload = args?.command?.payload ?? {};
+      if (op === 'projects.list') return { items: [{ id: 'p-1', name: 'Apollo' }] };
+      if (op === 'meetings.list') {
+        if (payload.project_id === 'p-1') return { items: [] };
+        return { items: [{ id: 'm-1', title: 'Weekly Sync', state: 'complete', created_at: '2026-10-01T10:00:00Z', updated_at: '2026-10-01T11:00:00Z' }] };
+      }
+      return { items: [] };
+    });
+
+    renderWithRouter(<LibraryPage />, '/');
+
+    expect(await screen.findByRole('link', { name: 'Weekly Sync' })).toBeInTheDocument();
+    const filtersButton = screen.getByRole('button', { name: 'Filters' });
+    expect(filtersButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+
+    fireEvent.click(filtersButton);
+    expect(filtersButton).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'p-1' } });
+
+    expect(await screen.findByText('No meetings match these filters')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Filters\s*1/ })).toBeInTheDocument();
+
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear filters' });
+    fireEvent.click(clearButtons[0]!);
+
+    expect(await screen.findByRole('link', { name: 'Weekly Sync' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 });

@@ -144,6 +144,7 @@ CORE_REQUIRED = {
     "language.set": ("meeting_id", "language", "expected_revision"),
     "search.query": ("query",),
     "ask.query": ("query",),
+    "ask.preview": ("query",),
     "export.create": ("meeting_id",),
     "entity.list": ("collection",),
     "entity.get": ("collection", "id"),

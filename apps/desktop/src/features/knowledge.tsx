@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { request } from '../lib/bridge';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ApplicationError, request } from '../lib/bridge';
 import { useResource } from '../lib/queries';
 import { useAllMeetings } from '../lib/paged-query';
-import { array, humanize, id, item, items, label, text, type Payload, type RecordData } from '../lib/data';
+import { array, clock, humanize, id, item, items, label, text, type Payload, type RecordData } from '../lib/data';
 import { Bookmark } from 'lucide-react';
 import { FilterDisclosure, MeetingPicker, Segmented } from '../components/controls';
 import { AsyncView, Badge, buttonClass, CommandForm, Details, EditResource, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, Toolbar } from '../components/ui';
@@ -13,6 +13,7 @@ import {
   ALL_SEARCH_SOURCES,
   SEARCH_MATCH_MODE_LABELS,
   SEARCH_SOURCE_LABELS,
+  buildAskPreviewPayload,
   buildAskQueryPayload,
   buildResultMeetingSearch,
   buildSearchQueryPayload,
@@ -146,20 +147,35 @@ function SearchForm({ submitted, routeKey }: { submitted: SearchRouteState; rout
   const [meetingIds, setMeetingIds] = useState(submitted.meetings ?? []);
   const [fromDate, setFromDate] = useState(submitted.from ?? '');
   const [toDate, setToDate] = useState(submitted.to ?? '');
-  // Remembered on this computer: ticking it once is the user's standing permission, like the summaries consent.
-  const [historicalConsent, setHistoricalConsent] = useState(() => localStorage.getItem('ask-excerpt-consent') === '1');
   // Only submitted filters belong to a cursor. Editing the form cannot change the current page.
   const [currentQuery] = useState(() => submitted.q ? buildSearchQueryPayload({
     query: submitted.q, mode, matchMode, sources, projectId, meetingIds, fromDate, toDate, cursor: submitted.cursor,
   }) : null);
   const [ask, setAsk] = useState(false);
+  const [askReviewOpen, setAskReviewOpen] = useState(false);
+  const [askReviewInput, setAskReviewInput] = useState<{
+    query: string;
+    mode: SearchRetrievalMode;
+    projectId: string;
+    meetingIds: string[];
+    fromDate: string;
+    toDate: string;
+  } | null>(null);
   const previous = readSearchCursorStack(routeKey) ?? [];
   const cursor = submitted.cursor ?? null;
   const queryInput = useRef<HTMLInputElement>(null);
+  const client = useQueryClient();
   const projects = useResource('projects.list');
   const allMeetings = useAllMeetings();
   const results = useResource('search.query', currentQuery ?? {}, !!currentQuery && !ask);
-  const askRequest = useMutation({ mutationFn: (payload: Payload) => request('ask.query', payload), retry: false });
+  const askPreviewRequest = useMutation({ mutationFn: (payload: Payload) => request('ask.preview', payload), retry: false });
+  const askRequest = useMutation({
+    mutationFn: (payload: Payload) => request('ask.query', payload),
+    retry: false,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['engine', 'consents.list'] });
+    },
+  });
   const fallbackTerms = useMemo(
     () => extractHighlightTerms(text(currentQuery?.query), (currentQuery?.match_mode as SearchMatchMode | undefined) ?? matchMode),
     [currentQuery?.query, currentQuery?.match_mode, matchMode],
@@ -213,24 +229,56 @@ function SearchForm({ submitted, routeKey }: { submitted: SearchRouteState; rout
     void navigate({ to: '/search', search: nextState as Record<string, unknown> });
   };
 
-  const submit = (askMode: boolean): void => {
+  const openAskReview = (): void => {
     const trimmed = queryText.trim();
     if (!trimmed) return;
-    if (askMode) {
-      const askPayload = buildAskQueryPayload({
-        query: trimmed,
-        mode,
-        projectId,
-        meetingIds,
-        fromDate,
-        toDate,
-        historicalConsent,
-        idempotencyKey: crypto.randomUUID(),
-      });
-      setAsk(true);
-      askRequest.mutate(askPayload);
-      return;
-    }
+    const snapshot = {
+      query: trimmed,
+      mode,
+      projectId,
+      meetingIds: [...meetingIds],
+      fromDate,
+      toDate,
+    };
+    setAskReviewInput(snapshot);
+    setAskReviewOpen(true);
+    askRequest.reset();
+    askPreviewRequest.mutate(buildAskPreviewPayload(snapshot));
+  };
+
+  const refreshAskReview = (): void => {
+    if (!askReviewInput) return;
+    askRequest.reset();
+    askPreviewRequest.mutate(buildAskPreviewPayload(askReviewInput));
+  };
+
+  const confirmAskSend = (): void => {
+    if (!askReviewInput || !askPreviewRequest.data) return;
+    const reviewFingerprint = text(askPreviewRequest.data.review_fingerprint);
+    const excerpts = array(askPreviewRequest.data.excerpts);
+    if (!reviewFingerprint || excerpts.length === 0) return;
+    const askPayload = buildAskQueryPayload({
+      ...askReviewInput,
+      historicalConsent: true,
+      idempotencyKey: crypto.randomUUID(),
+      reviewFingerprint,
+    });
+    askRequest.mutate(askPayload, {
+      onSuccess: () => {
+        setAskReviewOpen(false);
+        setAsk(true);
+      },
+      onError: (error) => {
+        if (error instanceof ApplicationError && error.code === 'ask_review_changed') {
+          askPreviewRequest.mutate(buildAskPreviewPayload(askReviewInput));
+        }
+      },
+    });
+  };
+
+  const submitLocalSearch = (): void => {
+    const trimmed = queryText.trim();
+    if (!trimmed) return;
     const nextRouteState = buildSearchRouteState({
       query: trimmed,
       mode,
@@ -255,16 +303,29 @@ function SearchForm({ submitted, routeKey }: { submitted: SearchRouteState; rout
   return <>
     <PageHeader title="Search & Ask" />
     <Panel>
-    <form onSubmit={(event) => { event.preventDefault(); submit(false); }}>
+    <form id="meeting-search" onSubmit={(event) => { event.preventDefault(); submitLocalSearch(); }}>
       <label className={styles.searchInput}>Query<input ref={queryInput} name="query" value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="A phrase, decision, or question…" required autoFocus /></label>
-      <div className={styles.searchActions}>
-        <button type="submit" className={buttonClass.primary} disabled={!queryText.trim()}>Search</button>
-        <label className={styles.check}><input type="checkbox" checked={historicalConsent} onChange={(event) => { setHistoricalConsent(event.target.checked); localStorage.setItem('ask-excerpt-consent', event.target.checked ? '1' : '0'); }} />Let Ask send matching transcript excerpts to your AI provider</label>
-        <NeedsLlm><button type="button" disabled={!queryText.trim() || !historicalConsent || askRequest.isPending} onClick={() => submit(true)}>{askRequest.isPending ? 'Asking…' : 'Ask'}</button></NeedsLlm>
-      </div>
     </form>
     {/* Outside the form: portal dialogs bubble React submit events to their ancestor form. */}
-      <FilterDisclosure title="Filters" count={activeFilters}>
+    <AskReviewDialog
+      open={askReviewOpen}
+      onOpenChange={(open) => {
+        if (askRequest.isPending) return;
+        setAskReviewOpen(open);
+        if (!open) {
+          askPreviewRequest.reset();
+        }
+      }}
+      question={askReviewInput?.query ?? ''}
+      preview={askPreviewRequest}
+      send={askRequest}
+      onConfirm={confirmAskSend}
+      onRefresh={refreshAskReview}
+    />
+      <FilterDisclosure title="Filters" count={activeFilters} bar={<>
+        <button type="submit" form="meeting-search" className={buttonClass.primary} disabled={!queryText.trim()}>Search</button>
+        <NeedsLlm><button type="button" disabled={!queryText.trim() || askRequest.isPending} onClick={openAskReview}>{askRequest.isPending ? 'Asking…' : 'Ask AI…'}</button></NeedsLlm>
+      </>}>
         <FieldInput field={{ name: 'mode', label: 'Match by', type: 'select', options: [{ value: 'keyword', label: 'Exact words' }, { value: 'semantic', label: 'Meaning' }, { value: 'hybrid', label: 'Both' }] }} value={mode} onChange={(value) => setMode(text(value) as SearchRetrievalMode)} />
         <Segmented legend="Word matching" value={matchMode} onChange={(value) => setMatchMode(value as SearchMatchMode)} options={(['any', 'all', 'phrase'] as const).map((value) => ({ value, label: SEARCH_MATCH_MODE_LABELS[value] }))} />
         <fieldset className={styles.searchSources}>
@@ -292,7 +353,7 @@ function SearchForm({ submitted, routeKey }: { submitted: SearchRouteState; rout
     {currentQuery && !ask && <Panel title="Results"><AsyncView query={results}>{(data) => {
       const submittedMode = text(currentQuery.mode, 'keyword');
       return <>
-      {data.retrieval_mode === 'keyword' && submittedMode !== 'keyword' && <Notice>Meaning search isn't available yet; showing exact matches.</Notice>}
+      {data.retrieval_mode === 'keyword' && submittedMode !== 'keyword' && !data.fallback_reason && <Notice>Showing exact matches because meaning search is unavailable.</Notice>}
       {submittedMode !== 'keyword' && <Notice>Meaning search and Ask use transcript passages only.</Notice>}
       {(Boolean(data.destination) || Boolean(data.fallback_reason ?? data.warning)) && <Toolbar>{Boolean(data.destination) && <Badge>Sent to: {text(data.destination)}</Badge>}{Boolean(data.fallback_reason ?? data.warning) && <Notice>{text(data.fallback_reason ?? data.warning)}</Notice>}</Toolbar>}
       {items(data).length === 0 ? <Empty title="No matches" /> : <>
@@ -306,7 +367,7 @@ function SearchForm({ submitted, routeKey }: { submitted: SearchRouteState; rout
       </Toolbar>}
       </>;
     }}</AsyncView></Panel>}
-    {ask && <Panel title="Answer">{askRequest.isPending && <Notice>Searching…</Notice>}{askRequest.error && <ErrorNotice error={askRequest.error} retry={() => submit(true)} />}{askRequest.data && <AskAnswer answer={askRequest.data} />}</Panel>}
+    {ask && <Panel title="Answer">{askRequest.isPending && <Notice>Asking…</Notice>}{askRequest.error && <ErrorNotice error={askRequest.error} retry={openAskReview} />}{askRequest.data && <AskAnswer answer={askRequest.data} />}</Panel>}
   </>;
 }
 
@@ -495,5 +556,95 @@ function SemanticIndex({ meetingIds }: { meetingIds: string[] }) {
 function AskAnswer({ answer }: { answer: RecordData }) {
   const result: RecordData = { ...item(answer), citations: answer.citations ?? [] };
   const insufficient = result.insufficient_evidence === true || result.insufficient_evidence === 1;
-  return <><Toolbar><Badge>Sent to: {text(result.destination, 'Ask provider')}</Badge><Badge>Retrieval: {text(answer.retrieval_mode, 'unknown')}</Badge>{insufficient && <Badge tone="warning">Insufficient evidence</Badge>}</Toolbar><CitedResult result={result} />{array(result.citations).length === 0 && !insufficient && <Notice>No citations returned. Treat this answer with caution.</Notice>}<Details value={answer} title="Details" /></>;
+  return <>
+    <Toolbar>
+      {Boolean(result.destination) && <Badge>Sent to: {text(result.destination)}</Badge>}
+      {insufficient && <Badge tone="warning">Not enough information in the transcript</Badge>}
+    </Toolbar>
+    <CitedResult result={result} />
+    {array(result.citations).length === 0 && !insufficient && <Notice>This answer has no sources. Check it against the transcript.</Notice>}
+    <Details value={answer} title="Details" />
+  </>;
+}
+
+function AskReviewDialog({
+  open,
+  onOpenChange,
+  question,
+  preview,
+  send,
+  onConfirm,
+  onRefresh,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  question: string;
+  preview: {
+    isPending: boolean;
+    error: unknown;
+    data: RecordData | undefined;
+  };
+  send: {
+    isPending: boolean;
+    error: unknown;
+  };
+  onConfirm: () => void;
+  onRefresh: () => void;
+}) {
+  const data = preview.data;
+  const excerpts = array(data?.excerpts);
+  const fallbacks = array(data?.fallbacks);
+  const destination = text(data?.destination);
+  const model = text(data?.model);
+  const execution = text(data?.execution);
+  const isLocal = execution === 'local';
+  const displayQuestion = text(data?.query) || question;
+  const reviewChanged = send.error instanceof ApplicationError && send.error.code === 'ask_review_changed';
+  const canSend = !preview.isPending && !preview.error && Boolean(destination) && excerpts.length > 0 && Boolean(text(data?.review_fingerprint)) && !send.isPending;
+
+  return <Modal open={open} onOpenChange={onOpenChange} title="Review before sending">
+    {displayQuestion && (
+      <div className={styles.aiRow}>
+        <div>
+          <strong>Question</strong>
+          <span>{displayQuestion}</span>
+        </div>
+      </div>
+    )}
+    {preview.isPending && <Notice>Loading matching excerpts…</Notice>}
+    {Boolean(preview.error) && <ErrorNotice error={preview.error} retry={onRefresh} />}
+    {reviewChanged && <Notice danger>The destination or matching excerpts changed. Check the updated list below before sending.</Notice>}
+    {Boolean(send.error) && !reviewChanged && <ErrorNotice error={send.error} />}
+    {data && !preview.isPending && <>
+      <div className={styles.aiRow}>
+        <div>
+          <strong>Destination</strong>
+          <span>{destination || 'No destination available'}{model ? ` (${model})` : ''}</span>
+          {fallbacks.length > 0 && <span>If unavailable, try: {fallbacks.map((fb) => `${text(fb.destination)}${text(fb.model) ? ` (${text(fb.model)})` : ''}`).join(', ')}</span>}
+        </div>
+        <Badge>{isLocal ? 'Local' : 'External'}</Badge>
+      </div>
+      {Boolean(data.fallback_reason) && <Notice>{text(data.fallback_reason)}</Notice>}
+      {excerpts.length === 0 ? (
+        <Empty title="No matching transcript excerpts in this scope" />
+      ) : <>
+        <small>{excerpts.length} transcript {excerpts.length === 1 ? 'excerpt' : 'excerpts'} selected</small>
+        {excerpts.map((entry, index) => (
+          <article key={text(entry.source_id) || index} className={styles.searchResult}>
+            <div className={styles.searchResultHeader}>
+              <h3>{text(entry.meeting_title, 'Meeting')} at {clock(entry.start_ms)}</h3>
+            </div>
+            <p>{text(entry.text)}</p>
+          </article>
+        ))}
+        {!isLocal && data.consent_granted !== true && <small>Sending saves permission to share excerpts with this provider. You can revoke it in Settings under Privacy &amp; data.</small>}
+      </>}
+    </>}
+    <Toolbar>
+      <button type="button" disabled={send.isPending} onClick={() => onOpenChange(false)}>Cancel</button>
+      <button type="button" className={buttonClass.primary} disabled={!canSend} onClick={onConfirm}>
+        {send.isPending ? 'Sending…' : 'Send to AI'}
+      </button>
+    </Toolbar>
+  </Modal>;
 }

@@ -389,6 +389,11 @@ class InferenceService:
                                 "input_fingerprint": input_fingerprint,
                                 "policy_revision": parsed.revision,
                                 "model_fingerprint": capability.fingerprint,
+                                **(
+                                    {"destination": route.connection.destination}
+                                    if task == "ask"
+                                    else {}
+                                ),
                                 "selected_source_ids": [item["source_id"] for item in selected],
                                 "usage": usage,
                                 "cancellation_token": token,
@@ -673,6 +678,7 @@ class InferenceService:
         caps = resolve_capabilities(parsed.connection, parsed.profile)
         local = parsed.connection.adapter == "e5-onnx"
         return {
+            "execution": caps.execution,
             "fingerprint": caps.fingerprint,
             "dimensions": 384 if local else parsed.profile.dimensions,
             "preparation_version": "e5-prefix-attention-mean-l2-v1"

@@ -276,6 +276,8 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
             and target() in item.get("platforms", [])
             and (gpu_requirement(item, by_id) is None or item["host_check"]["gpu"]["met"])
         ]
+        for pack in runtimes:
+            pack["installed"] = installed(pack)
         for entry in entries:
             if entry.get("role") == "runtime":
                 continue
@@ -288,8 +290,9 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
             runtime = matching[0] if matching else None
             entry["runtime_id"] = runtime["id"] if runtime else None
             entry["gpu"] = bool(runtime and "host_check" in runtime)
-            entry["installed"] = installed(entry) and (
-                not family or (runtime is not None and installed(runtime))
+            entry["files_installed"] = installed(entry)
+            entry["installed"] = entry["files_installed"] and (
+                not family or (runtime is not None and runtime["installed"])
             )
         for entry in entries:
             if entry["id"] in downloads:

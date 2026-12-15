@@ -261,20 +261,48 @@ describe('Search UI regressions (sections 1 & 3)', () => {
     });
   });
 
-  it('never sends note/action/minutes sources to Ask and does not auto-repeat Ask when navigating back', async () => {
+  it('Enter runs local search, Ask AI… opens explicit review without sending, and confirmed send binds review_fingerprint without note/action/minutes sources', async () => {
     const user = userEvent.setup();
-    localStorage.setItem('ask-excerpt-consent', '1');
+    const searchCalls: Record<string, unknown>[] = [];
+    const previewCalls: Record<string, unknown>[] = [];
     const askCalls: Record<string, unknown>[] = [];
     invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string; payload?: Record<string, unknown> } }) => {
       const op = args?.command?.operation_id;
       const payload = args?.command?.payload ?? {};
       if (op === 'projects.list' || op === 'meetings.list') return { items: [] };
       if (op === 'setup.status') return { llm_ready: true, asr_ready: true };
-      if (op === 'search.query') return { items: [], next_cursor: null, retrieval_mode: 'keyword' };
+      if (op === 'search.query') {
+        searchCalls.push(payload);
+        return { items: [], next_cursor: null, retrieval_mode: 'keyword' };
+      }
+      if (op === 'ask.preview') {
+        previewCalls.push(payload);
+        return {
+          query: payload.query,
+          destination: 'anthropic:https://api.anthropic.com/v1',
+          model: 'claude-3-5-sonnet',
+          execution: 'remote',
+          fallbacks: [],
+          excerpts: [
+            {
+              source_id: 'utt-9',
+              meeting_id: 'm-lisbon',
+              meeting_title: 'Contract Review',
+              start_ms: 90_000,
+              end_ms: 94_000,
+              source_revision: 1,
+              text: 'The Lisbon contract will be signed on Friday.',
+            },
+          ],
+          excerpt_count: 1,
+          review_fingerprint: 'fp-contract-1',
+          retrieval_mode: 'keyword',
+        };
+      }
       if (op === 'ask.query') {
         askCalls.push(payload);
         return {
-          item: { id: 'ask-1', answer: 'Signed on Friday.', insufficient_evidence: 0 },
+          item: { id: 'ask-1', answer: 'Signed on Friday.', insufficient_evidence: 0, destination: 'anthropic:https://api.anthropic.com/v1' },
           citations: [],
           retrieval_mode: 'keyword',
         };
@@ -282,15 +310,47 @@ describe('Search UI regressions (sections 1 & 3)', () => {
       return { items: [] };
     });
 
-    const { router, history } = renderSearchApp('/search?q=Lisboa');
+    const { router, history } = renderSearchApp('/search');
 
+    // No consent checkbox clutter on the Search page itself.
+    expect(screen.queryByRole('checkbox', { name: /transcript excerpts/i })).not.toBeInTheDocument();
+
+    // Pressing Enter runs normal local search and never triggers Ask.
     const input = await screen.findByLabelText('Query');
-    await user.clear(input);
-    await user.type(input, 'When is the contract signed?');
-    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await user.type(input, 'Lisboa{Enter}');
+    await waitFor(() => {
+      expect(searchCalls.length).toBeGreaterThan(0);
+    });
+    expect(previewCalls).toHaveLength(0);
+    expect(askCalls).toHaveLength(0);
+
+    // Clicking Ask AI… previews destination and exact excerpts without sending to AI.
+    await user.clear(screen.getByLabelText('Query'));
+    await user.type(screen.getByLabelText('Query'), 'When is the contract signed?');
+    await user.click(screen.getByRole('button', { name: 'Ask AI…' }));
+
+    expect(await screen.findByText('anthropic:https://api.anthropic.com/v1 (claude-3-5-sonnet)')).toBeInTheDocument();
+    expect(screen.getByText('When is the contract signed?')).toBeInTheDocument();
+    expect(screen.getByText('The Lisbon contract will be signed on Friday.')).toBeInTheDocument();
+    expect(previewCalls).toHaveLength(1);
+    expect(askCalls).toHaveLength(0);
+
+    // Cancelling the dialog never sends.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(askCalls).toHaveLength(0);
+
+    // Re-opening and confirming sends with the reviewed fingerprint and transcript-only payload.
+    await user.click(screen.getByRole('button', { name: 'Ask AI…' }));
+    await screen.findByText('The Lisbon contract will be signed on Friday.');
+    await user.click(screen.getByRole('button', { name: 'Send to AI' }));
 
     expect(await screen.findByText('Signed on Friday.')).toBeInTheDocument();
     expect(askCalls).toHaveLength(1);
+    expect(askCalls[0]).toMatchObject({
+      query: 'When is the contract signed?',
+      historical_excerpt_consent: true,
+      review_fingerprint: 'fp-contract-1',
+    });
     expect(askCalls[0]).not.toHaveProperty('sources');
     expect(askCalls[0]).not.toHaveProperty('match_mode');
 
@@ -307,6 +367,77 @@ describe('Search UI regressions (sections 1 & 3)', () => {
       expect(router.state.location.pathname).toBe('/search');
     });
     expect(askCalls).toHaveLength(1);
+  });
+
+  it('refreshes the review dialog instead of sending when review_fingerprint changes (ask_review_changed)', async () => {
+    const user = userEvent.setup();
+    let previewCount = 0;
+    const askCalls: Record<string, unknown>[] = [];
+    invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string; payload?: Record<string, unknown> } }) => {
+      const op = args?.command?.operation_id;
+      const payload = args?.command?.payload ?? {};
+      if (op === 'projects.list' || op === 'meetings.list') return { items: [] };
+      if (op === 'setup.status') return { llm_ready: true, asr_ready: true };
+      if (op === 'ask.preview') {
+        previewCount += 1;
+        return {
+          query: payload.query,
+          destination: previewCount === 1 ? 'openai:https://api.openai.com/v1' : 'anthropic:https://api.anthropic.com/v1',
+          model: previewCount === 1 ? 'gpt-4o-mini' : 'claude-3-5-sonnet',
+          execution: 'remote',
+          fallbacks: [],
+          excerpts: [
+            {
+              source_id: 'utt-1',
+              meeting_id: 'm1',
+              meeting_title: 'Weekly Sync',
+              start_ms: 1000,
+              end_ms: 4000,
+              source_revision: previewCount,
+              text: previewCount === 1 ? 'Original excerpt.' : 'Updated excerpt.',
+            },
+          ],
+          excerpt_count: 1,
+          review_fingerprint: previewCount === 1 ? 'fp-v1' : 'fp-v2',
+          retrieval_mode: 'keyword',
+        };
+      }
+      if (op === 'ask.query') {
+        askCalls.push(payload);
+        if (payload.review_fingerprint === 'fp-v1') {
+          throw JSON.stringify({
+            code: 'ask_review_changed',
+            message: 'The destination or matching excerpts changed since you reviewed them.',
+            retryable: false,
+          });
+        }
+        return {
+          item: { id: 'ask-2', answer: 'Confirmed after re-review.', insufficient_evidence: 0, destination: 'anthropic:https://api.anthropic.com/v1' },
+          citations: [],
+          retrieval_mode: 'keyword',
+        };
+      }
+      return { items: [] };
+    });
+
+    renderSearchApp('/search');
+    await user.type(await screen.findByLabelText('Query'), 'budget');
+    await user.click(screen.getByRole('button', { name: 'Ask AI…' }));
+    expect(await screen.findByText('Original excerpt.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send to AI' }));
+
+    // Dialog stays open, warns user, and loads updated destination + excerpt.
+    expect(await screen.findByText(/The destination or matching excerpts changed/)).toBeInTheDocument();
+    expect(await screen.findByText('anthropic:https://api.anthropic.com/v1 (claude-3-5-sonnet)')).toBeInTheDocument();
+    expect(screen.getByText('Updated excerpt.')).toBeInTheDocument();
+    expect(askCalls).toHaveLength(1);
+
+    // Confirming the updated review sends with fp-v2.
+    await user.click(screen.getByRole('button', { name: 'Send to AI' }));
+    expect(await screen.findByText('Confirmed after re-review.')).toBeInTheDocument();
+    expect(askCalls).toHaveLength(2);
+    expect(askCalls[1]).toMatchObject({ review_fingerprint: 'fp-v2' });
   });
 
   it('restores submitted query, filters, page, and scroll position on browser Back without reverting to initial ?q', async () => {

@@ -177,7 +177,7 @@ function Shell() {
     <header className={styles.bar}>
       <Link className={styles.brand} to="/">Meeting Assistant</Link>
       <nav className={styles.nav} aria-label="Main navigation">{navigation.map((entry) => <Link key={entry.to} to={entry.to} className={`${styles.navLink} ${current(entry.to) ? styles.active : ''}`} aria-current={current(entry.to) ? 'page' : undefined}>{entry.label}</Link>)}</nav>
-      <div className={styles.actions}><button type="button" className={styles.iconButton} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><Keyboard size={18} aria-hidden="true" /></button><NewMeeting plain={pathname.startsWith('/meeting/')} trigger={<><Plus size={16} aria-hidden="true" /><span className={styles.collapsible}>New meeting</span></>} /></div>
+      <div className={styles.actions}><button type="button" className={styles.iconButton} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><Keyboard size={18} aria-hidden="true" /></button><NewMeeting plain={pathname.startsWith('/meeting/') || pathname === '/search'} trigger={<><Plus size={16} aria-hidden="true" /><span className={styles.collapsible}>New meeting</span></>} /></div>
     </header>
     {!nativeAvailable() && <div className={styles.banner} role="status">Recording, providers, files and playback need the desktop app.</div>}
     {captureMissing && <div className={styles.banner} role="status">Recording is unavailable because the capture host did not start.</div>}

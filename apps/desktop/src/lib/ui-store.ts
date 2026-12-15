@@ -25,7 +25,7 @@ interface InterfaceState {
   playbackMedia: PlaybackSelection | null;
   panel: string;
   shortcutsOpen: boolean;
-  /** Meeting created by "Start meeting now": its page starts capture as soon as it can. */
+  /** Start capture as soon as the newly created meeting is ready. */
   autoStart: string | null;
   setAutoStart: (id: string | null) => void;
   setActiveMeeting: (id: string | null) => void;

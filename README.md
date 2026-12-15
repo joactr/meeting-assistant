@@ -4,13 +4,13 @@
 and the call audio, transcribes them locally, labels who spoke, and turns the
 conversation into actions, decisions and searchable notes that link back to the
 moment they were said. No bot joins your call, there is no account, and nothing
-is captured until you press Start. An open-source, local alternative to Otter.ai,
+is captured until you start recording. An open-source, local alternative to Otter.ai,
 Fireflies or Granola.
 
 **[Download for Windows](https://github.com/joactr/meeting-assistant/releases/latest)** · [Changelog](CHANGELOG.md) · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
 
 <p align="center">
-  <img src="docs/screenshots/demo.gif" alt="Demo: meeting library, a transcript that scrolls beside your notes, outcomes with actions, one-click minutes, follow-ups across meetings, and keyword search that cites the transcript" width="900">
+  <img src="docs/screenshots/demo.gif" alt="Planning a Friday gallery opening: read the transcript alongside notes, copy the recap, find the discussion about lift access and review what Ask AI would send." width="900">
 </p>
 
 > **Beta, Windows 11 x64.** The installer is not code-signed, so SmartScreen warns on
@@ -26,23 +26,36 @@ Fireflies or Granola.
 - **Actions with receipts.** Actions, decisions, risks and important moments each cite the transcript line they came from, and follow-ups are tracked across meetings. AI summaries and extraction use the LLM you choose: local Ollama, OpenRouter, or your own OpenAI, Anthropic, Gemini or Azure key. Cloud use is opt-in per destination.
 - **Resume from last meeting.** Before recording, review open actions, changed decisions and unanswered questions from the same calendar series, or choose a previous meeting yourself. Follow a source, close a task or add it to the agenda without asking an AI model.
 - **Minutes with version history.** **Make minutes** saves the result in one click. If you edited the minutes, regeneration lets you compare sections and keeps your edits by default. Undo a replacement or restore an earlier version.
-- **Your notes beside the transcript.** The transcript scrolls in its own pane while your notes and the audio player stay in view.
-- **Search across meetings.** Search and Ctrl+K look locally in transcripts, notes, actions and approved minutes. Quote a phrase or choose **Any word**, **All words** or **Exact phrase** in Filters. Open a result to jump to the matching line or block. Optional meaning search and Ask use transcript passages only.
+- **Take notes as you listen.** Scroll through the transcript without moving your notes. In a narrow window, open **Notes** beside the meeting tabs and press Esc to return to the same line.
+- **Find the original words.** Press Ctrl+K or search across transcripts, notes, actions and approved minutes. Enter searches locally. Open a match to jump to the line or block it came from.
+- **Ask a question.** Choose **Ask AI…** to see which transcript excerpts and which provider the app will use. You can cancel before anything is sent.
 - **Keep it yours.** Export Markdown, PDF or SRT; hash-verified backup and restore (restored backups disable new or redirected provider connections until re-saved in AI setup). Recording audio to disk is off by default.
+
+## A meeting from start to finish
+
+You can set up local transcription without choosing a provider for summaries. When you create a meeting, check the audio sources or choose **Create without recording** to prepare your agenda first.
+
+| Local transcription setup | New meeting |
+|---|---|
+| ![Recommended model and total download size](docs/screenshots/setup.png) | ![Microphone and computer audio selected, with a choice to record or just create the meeting](docs/screenshots/new-meeting.png) |
+
+| Transcript and notes | Notes in a narrow window |
+|---|---|
+| ![Discussion of lift access alongside notes for the evening shift](docs/screenshots/transcript.png) | ![Notes open over the side of the transcript](docs/screenshots/notes.png) |
+
+| Summary & actions | Minutes |
+|---|---|
+| ![Friday opening recap with tasks and sources](docs/screenshots/outcomes.png) | ![Minutes covering opening hours, step-free access and desk shifts](docs/screenshots/minutes.png) |
+
+| Local search for “lift” | Review before sending |
+|---|---|
+| ![Matches in transcripts, an action and the minutes](docs/screenshots/search.png) | ![Question about lift access, the destination and two excerpts, with options to cancel or send](docs/screenshots/ask.png) |
 
 | Meeting library | Follow-ups across meetings |
 |---|---|
-| ![Meeting library](docs/screenshots/library.png) | ![Follow-ups](docs/screenshots/followups.png) |
+| ![Meeting dates and projects with filters collapsed](docs/screenshots/library.png) | ![Open tasks with links to the meetings they came from](docs/screenshots/followups.png) |
 
-| Meeting transcript beside your notes | Outcomes: summary and actions |
-|---|---|
-| ![Meeting transcript](docs/screenshots/transcript.png) | ![Outcomes](docs/screenshots/outcomes.png) |
-
-| Minutes | Search with transcript evidence |
-|---|---|
-| ![Minutes](docs/screenshots/minutes.png) | ![Search & Ask](docs/screenshots/search.png) |
-
-Screenshots use a synthetic demo workspace; no real meeting data.
+The screenshots and demo use a fictional gallery team. No real meetings were recorded.
 
 ## Architecture
 

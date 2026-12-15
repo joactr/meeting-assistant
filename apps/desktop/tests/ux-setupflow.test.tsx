@@ -186,8 +186,8 @@ describe('SetupFlow UX improvements (F1, F2, M9)', () => {
     expect(await screen.findByRole('button', { name: 'Skip for now' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
 
-    // No duplicate "AI for summaries" heading under "Summaries".
-    expect(screen.getByRole('heading', { name: 'Summaries' })).toBeInTheDocument();
+    // Summaries section is explicitly optional and has no duplicate heading.
+    expect(screen.getByRole('heading', { name: 'Summaries (optional)' })).toBeInTheDocument();
     expect(screen.queryByText(/AI for summaries/i)).not.toBeInTheDocument();
 
     // Even with Ollama models present, "Use another provider" switches to the full provider form.
@@ -207,5 +207,72 @@ describe('SetupFlow UX improvements (F1, F2, M9)', () => {
     );
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Skip for now' })).not.toBeInTheDocument();
+  });
+
+  it('reviews the model and missing runtime together before accepting a download', async () => {
+    invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
+      const op = args?.command?.operation_id ?? '';
+      if (op === 'setup.status') {
+        return {
+          asr_ready: false,
+          llm_ready: false,
+          ollama: { available: false, models: [] },
+        };
+      }
+      if (op === 'catalog.list') {
+        return {
+          items: [
+            {
+              id: 'whisper-large-v3-turbo',
+              role: 'asr',
+              installed: false,
+              gpu: true,
+              runtime_id: 'runtime-whisper-cuda-windows-x86_64',
+              files: [{ path: 'model.bin', bytes: 1547 * 1024 * 1024 }],
+              minimum_resources: { free_disk_bytes: 3094 * 1024 * 1024 },
+              license: { spdx: 'MIT', text: 'MIT License text' },
+            },
+            {
+              id: 'parakeet-tdt-v3-int8',
+              role: 'asr',
+              installed: false,
+              gpu: false,
+              runtime_id: 'runtime-sherpa-windows-x86_64',
+              files: [{ path: 'encoder.onnx', bytes: 640 * 1024 * 1024 }],
+              license: { spdx: 'CC-BY-4.0', text: 'CC-BY-4.0 text' },
+            },
+            {
+              id: 'runtime-whisper-cuda-windows-x86_64',
+              role: 'runtime',
+              files: [{ path: 'whisper-cuda.zip', bytes: 1405 * 1024 * 1024 }],
+              minimum_resources: { free_disk_bytes: 6800 * 1024 * 1024 },
+              license: { spdx: 'MIT AND LicenseRef-NVIDIA-CUDA-EULA', text: 'Runtime EULA' },
+            },
+          ],
+        };
+      }
+      if (op === 'providers.descriptors') {
+        return { items: [{ id: 'openai', roles: ['llm'] }, { id: 'ollama', roles: ['llm'] }] };
+      }
+      return { items: [] };
+    });
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <GetStarted open={true} onOpenChange={() => undefined} />
+      </QueryClientProvider>,
+    );
+
+    const review = await screen.findByRole('button', { name: /Review download/ });
+    expect(screen.queryByLabelText(/Provider/i)).not.toBeInTheDocument();
+    fireEvent.click(review);
+    expect(await screen.findByText('2.9 GiB')).toBeInTheDocument();
+    expect(screen.getByText('9.7 GiB')).toBeInTheDocument();
+    expect(screen.getByText(/requires a compatible NVIDIA GPU/i)).toBeInTheDocument();
+    const download = screen.getByRole('button', { name: 'Download' });
+    expect(download).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /license terms/ }));
+    expect(download).toBeEnabled();
   });
 });

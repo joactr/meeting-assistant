@@ -261,7 +261,43 @@ export function destinationOf(connection: RecordData): string {
 
 const downloading = (entry: RecordData): boolean => ['downloading', 'extracting'].includes(text(object(entry.download).state));
 const mib = (bytes: number): string => (bytes / 1024 / 1024).toFixed(0);
+const formatSize = (bytes: number): string => {
+  const megabytes = bytes / 1024 / 1024;
+  if (megabytes >= 1024) return `${(megabytes / 1024).toFixed(1)} GiB`;
+  return `${Math.round(megabytes)} MiB`;
+};
+const MODEL_NAMES: Record<string, string> = {
+  'whisper-large-v3-turbo': 'Whisper Large v3 Turbo',
+  'whisper-large-v3': 'Whisper Large v3',
+  'whisper-small-multilingual': 'Whisper Small Multilingual',
+  'parakeet-tdt-v3-int8': 'Parakeet v3',
+  'cohere-transcribe-2.0': 'Cohere Transcribe 2.0',
+  'cohere-transcribe-2.0-nano': 'Cohere Transcribe 2.0 Nano',
+  'phonon-2.5': 'Phonon 2.5',
+  'community-1': 'Speaker Labels (Community 1)',
+  'multilingual-e5-small-onnx': 'Multilingual E5 Small',
+};
+export const modelDisplayName = (entry: RecordData): string => {
+  const explicit = text(entry.title ?? entry.display_name ?? entry.name);
+  return explicit || MODEL_NAMES[id(entry)] || label(entry);
+};
+const modelBytes = (entry: RecordData): number => typeof entry.bytes === 'number' ? entry.bytes : array(entry.files).reduce((total, file) => total + number(file.bytes), 0);
 
+// A missing runtime can leave the model files on disk. A shared runtime can also outlive a model.
+function downloadPlan(entry: RecordData, catalogItems: RecordData[]) {
+  const runtime = catalogItems.find((row) => row.id === entry.runtime_id);
+  const modelSize = entry.files_installed ? 0 : modelBytes(entry);
+  const runtimeSize = runtime && !runtime.installed ? modelBytes(runtime) : 0;
+  const diskBytes = (modelSize ? number(object(entry.minimum_resources).free_disk_bytes) : 0)
+    + (runtimeSize ? number(object(runtime?.minimum_resources).free_disk_bytes) : 0);
+  return { runtime, modelSize, runtimeSize, totalSize: modelSize + runtimeSize, diskBytes };
+}
+
+const gpuHardwareVerified = (runtime?: RecordData): boolean => {
+  if (!runtime) return false;
+  const check = object(object(runtime.host_check).gpu);
+  return check.met === true && Array.isArray(check.gpus) && check.gpus.length > 0;
+};
 /** catalog.list, refreshed every second while a download runs and everything else once it ends. */
 export function useCatalog() {
   const client = useQueryClient();
@@ -290,7 +326,8 @@ export function ModelDownloadBanner({ hidden, onOpen, className }: { hidden: boo
   const done = number(download.done);
   const total = number(download.total);
   const pct = total > 0 ? Math.round(done / total * 100) : 0;
-  const statusText = download.state === 'extracting' ? `Installing ${label(active)}…` : `Downloading ${label(active)} ${pct}% (${mib(done)} of ${mib(total)} MiB)`;
+  const activeName = modelDisplayName(active);
+  const statusText = download.state === 'extracting' ? `Installing ${activeName}…` : `Downloading ${activeName} ${pct}% (${mib(done)} of ${mib(total)} MiB)`;
   return <div role="status" className={className ?? styles.aiRow} data-testid="model-download-banner">
     <span>{statusText}</span>
     <progress value={done} max={total || 1} />
@@ -305,23 +342,24 @@ export function ModelSettings() {
   const used = aiRows.map(([role]) => text(object(status.data?.[role]).model_id)).filter(Boolean);
   return <Panel title="Models & runtime" actions={<ModelArchiveImport templates={items(catalog.data)} />}><AsyncView query={catalog}>{(data) => {
     // Runtimes are fetched with their model.
-    const visible = items(data).filter((row) => row.role !== 'runtime');
+    const allItems = items(data);
+    const visible = allItems.filter((row) => row.role !== 'runtime');
     const installed = visible.filter((row) => row.installed === true);
     const others = visible.filter((row) => row.installed !== true);
-    const cards = (rows: RecordData[]) => <Grid>{rows.map((row) => <ModelCard key={id(row)} entry={row} inUse={used.includes(id(row))} />)}</Grid>;
+    const cards = (rows: RecordData[]) => <Grid>{rows.map((row) => <ModelCard key={id(row)} entry={row} catalogItems={allItems} inUse={used.includes(id(row))} />)}</Grid>;
     return visible.length === 0 ? <Empty title="No models yet" /> : <>{installed.length > 0 && cards(installed)}{others.length > 0 && <FilterDisclosure title="Other models">{cards(others)}</FilterDisclosure>}</>;
   }}</AsyncView></Panel>;
 }
 
-const modelBytes = (entry: RecordData): number => typeof entry.bytes === 'number' ? entry.bytes : array(entry.files).reduce((total, file) => total + (typeof file.bytes === 'number' ? file.bytes : 0), 0);
-
-function ModelCard({ entry, inUse }: { entry: RecordData; inUse: boolean }) {
+function ModelCard({ entry, catalogItems, inUse }: { entry: RecordData; catalogItems: RecordData[]; inUse: boolean }) {
   const license = object(entry.license);
-  return <Panel title={label(entry)} actions={<><Badge>{aiRows.find(([role]) => role === entry.role)?.[1] ?? humanize(entry.role)}</Badge>{entry.gpu === true && <Badge>GPU</Badge>}{entry.installed === true && <Badge>Installed</Badge>}</>}><dl><dt>{entry.installed === true ? 'Size' : 'Download'}</dt><dd>{(modelBytes(entry) / 1024 / 1024).toFixed(1)} MiB</dd><dt>License</dt><dd>{text(license.spdx ?? entry.license_spdx, 'Review license details')}</dd></dl>{entry.installed === true ? (inUse ? <Badge tone="success">In use</Badge> : <ConfirmCommand trigger="Delete" title={`Delete ${label(entry)}?`} message="Removes this model from this computer." operation="catalog.delete" payload={{ id: id(entry), confirmed: true, revision: text(entry.revision) }} />) : <ModelDownload entry={entry} />}</Panel>;
+  const name = modelDisplayName(entry);
+  const bytes = entry.installed === true ? modelBytes(entry) : downloadPlan(entry, catalogItems).totalSize;
+  return <Panel title={name} actions={<><Badge>{aiRows.find(([role]) => role === entry.role)?.[1] ?? humanize(entry.role)}</Badge>{entry.installed === true && <Badge>Installed</Badge>}</>}><dl><dt>{entry.installed === true ? 'Size' : 'Download'}</dt><dd>{formatSize(bytes)}</dd><dt>License</dt><dd>{text(license.spdx ?? entry.license_spdx, 'Review license details')}</dd></dl>{entry.installed === true ? (inUse ? <Badge tone="success">In use</Badge> : <ConfirmCommand trigger="Delete" title={`Delete ${name}?`} message="Removes this model from this computer." operation="catalog.delete" payload={{ id: id(entry), confirmed: true, revision: text(entry.revision) }} />) : <ModelDownload entry={entry} catalogItems={catalogItems} />}</Panel>;
 }
 
 /** License review and download; the engine also switches the model's task to it. */
-function ModelDownload({ entry }: { entry: RecordData }) {
+function ModelDownload({ entry, catalogItems }: { entry: RecordData; catalogItems: RecordData[] }) {
   const client = useQueryClient();
   const download = object(entry.download);
   const done = number(download.done);
@@ -372,23 +410,56 @@ function ModelDownload({ entry }: { entry: RecordData }) {
       {(Boolean(retry.error) || Boolean(cancel.error)) && <ErrorNotice error={retry.error ?? cancel.error} />}
     </>;
   }
-  return <ModelDownloadDialog entry={entry} />;
+  return <ModelDownloadDialog entry={entry} catalogItems={catalogItems} />;
 }
 
-function ModelDownloadDialog({ entry }: { entry: RecordData }) {
+function ModelDownloadDialog({ entry, catalogItems }: { entry: RecordData; catalogItems: RecordData[] }) {
   const [open, setOpen] = useState(false);
   const license = object(entry.license);
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button type="button">Download…</button>} title={`Download ${label(entry)}`}><Details value={entry} title="Details" /><p className={styles.preWrap}>{text(license.text ?? entry.license_text)}</p><CommandForm operation="catalog.download" fixed={{ id: id(entry), accepted_license: true, accepted_destination: true }} fields={[]} submit="Download" confirm="I accept the license above." onSuccess={() => setOpen(false)} /></Modal>;
+  const name = modelDisplayName(entry);
+  const { runtime, modelSize, runtimeSize, totalSize, diskBytes } = downloadPlan(entry, catalogItems);
+  const hardware = entry.gpu === true
+    ? (gpuHardwareVerified(runtime) ? 'NVIDIA GPU detected' : 'Requires a compatible NVIDIA GPU')
+    : 'CPU';
+  const licenseSpdx = text(license.spdx ?? entry.license_spdx);
+  const runtimeLicense = runtime && runtimeSize > 0 ? object(runtime.license) : null;
+  const runtimeLicenseSpdx = runtimeLicense ? text(runtimeLicense.spdx) : '';
+  return <Modal open={open} onOpenChange={setOpen} trigger={<button type="button">Review download…</button>} title={name}>
+    <dl>
+      <dt>Processing</dt><dd>On this computer ({hardware})</dd>
+      <dt>Total download</dt><dd>{formatSize(totalSize)}</dd>
+      {runtimeSize > 0 && <><dt>Includes</dt><dd>{modelSize ? `Model (${formatSize(modelSize)}) and runtime (${formatSize(runtimeSize)})` : 'Runtime only. The model is already installed.'}</dd></>}
+      {diskBytes > 0 && <><dt>Disk space needed</dt><dd>{formatSize(diskBytes)}</dd></>}
+      {licenseSpdx && <><dt>Model license</dt><dd>{licenseSpdx}</dd></>}
+    </dl>
+    <Details value={entry} title="Technical details" />
+    {text(license.text ?? entry.license_text) && <details><summary>Model license terms</summary><p className={styles.preWrap}>{text(license.text ?? entry.license_text)}</p></details>}
+    {runtimeLicense && <details><summary>Runtime license terms</summary><p>{runtimeLicenseSpdx}</p><p className={styles.preWrap}>{text(runtimeLicense.text)}</p></details>}
+    <CommandForm operation="catalog.download" fixed={{ id: id(entry), accepted_license: true, accepted_destination: true }} fields={[]} submit="Download" confirm="I accept the license terms." onSuccess={() => setOpen(false)} />
+  </Modal>;
 }
 
-function ModelRow({ entry, current }: { entry: RecordData; current: string }) {
+function ModelRow({ entry, catalogItems, current, recommended = false }: { entry: RecordData; catalogItems: RecordData[]; current: string; recommended?: boolean }) {
   const installed = entry.installed === true;
-  return <article className={styles.aiRow}><div><strong>{label(entry)}</strong><span>{entry.gpu === true && <Badge>GPU</Badge>} {installed ? 'Installed' : `${(modelBytes(entry) / 1024 / 1024).toFixed(0)} MiB`}</span></div>{id(entry) === current ? <Badge tone="success">In use</Badge> : installed ? <CommandButton operation="catalog.download" payload={{ id: id(entry), accepted_license: true, accepted_destination: true }}>Use</CommandButton> : <ModelDownload entry={entry} />}</article>;
+  const name = modelDisplayName(entry);
+  const { modelSize, runtimeSize, totalSize } = downloadPlan(entry, catalogItems);
+  const detail = runtimeSize ? (modelSize ? ' including runtime' : ' for the runtime') : '';
+  return <article className={styles.aiRow}>
+    <div>
+      <strong>{name}</strong>
+      {recommended && <span>Recommended</span>}
+      <span>{installed ? 'Installed' : `${formatSize(totalSize)} download${detail}`}</span>
+    </div>
+    {installed && id(entry) === current ? <Badge tone="success">In use</Badge> : installed ? <CommandButton operation="catalog.download" payload={{ id: id(entry), accepted_license: true, accepted_destination: true }}>Use</CommandButton> : <ModelDownload entry={entry} catalogItems={catalogItems} />}
+  </article>;
 }
 
 function ModelList({ role, current }: { role: string; current: string }) {
   const catalog = useCatalog();
-  return <AsyncView query={catalog} isEmpty={!items(catalog.data).some((row) => row.role === role)} empty={<Empty title="No models for this component" />}>{(data) => items(data).filter((row) => row.role === role).sort((a, b) => Number(b.installed === true) - Number(a.installed === true)).map((row) => <ModelRow key={id(row)} entry={row} current={current} />)}</AsyncView>;
+  return <AsyncView query={catalog} isEmpty={!items(catalog.data).some((row) => row.role === role)} empty={<Empty title="No models for this component" />}>{(data) => {
+    const allItems = items(data);
+    return allItems.filter((row) => row.role === role).sort((a, b) => Number(b.installed === true) - Number(a.installed === true)).map((row) => <ModelRow key={id(row)} entry={row} catalogItems={allItems} current={current} />);
+  }}</AsyncView>;
 }
 
 const aiRows = [['asr', 'Transcription', 'transcription model'], ['diarization', 'Speaker labels', 'speaker labels model'], ['llm', 'Summaries, actions & minutes', 'summaries model']] as const;
@@ -425,12 +496,14 @@ export function useGetStarted() {
 
 function SummarySetup() {
   const status = useResource('setup.status');
+  const descriptors = items(useResource('providers.descriptors').data);
   const consents = items(useResource('consents.list').data);
   const connections = items(useResource('entity.list', { collection: 'provider_connections' }).data);
   const client = useQueryClient();
   const ollama = object(status.data?.ollama);
   const models = (Array.isArray(ollama.models) ? ollama.models : []).map((name) => text(name)).filter(Boolean);
   const [model, setModel] = useState('');
+  const [showForm, setShowForm] = useState(false);
   const [otherProvider, setOtherProvider] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const picked = model || models[0] || '';
@@ -443,38 +516,68 @@ function SummarySetup() {
   });
   const consentError = use.error instanceof ApplicationError && use.error.code === 'consent_required';
   const askConsent = Boolean(destination) && (!consented || consentError);
-  if (otherProvider || ollama.available !== true || models.length === 0) return <LlmSetup />;
-  return <div className={styles.settingsForm}>
-    {models.length > 1 && <FieldInput field={{ name: 'model', label: 'Model', type: 'select', options: models.map((name) => ({ value: name, label: name })) }} value={picked} onChange={(value) => { setModel(text(value)); setAgreed(false); use.reset(); }} />}
-    {askConsent && <label className={styles.check}><input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />Send meeting data to {destination}</label>}
-    <Toolbar>
-      <button type="button" disabled={!nativeAvailable() || (askConsent && !agreed) || use.isPending} onClick={() => use.mutate()}>{use.isPending ? 'Saving…' : `Use ${picked}`}</button>
-      <button type="button" onClick={() => setOtherProvider(true)}>Use another provider</button>
-    </Toolbar>
-    {Boolean(use.error) && <ErrorNotice error={use.error} />}
-    {use.isSuccess && <Notice>Summaries are set up.</Notice>}
-  </div>;
+  const hasProviders = descriptors.some((descriptor) => Array.isArray(descriptor.roles) && descriptor.roles.includes('llm'));
+  const hasOllamaModels = ollama.available === true && models.length > 0;
+  const activeLlm = status.data?.llm ? object(status.data.llm) : null;
+
+  if (status.data?.llm_ready === true && activeLlm && !showForm && !otherProvider) {
+    return <article className={styles.aiRow}>
+      <div>
+        <strong>{text(activeLlm.label, 'Configured')}</strong>
+        <span>Ready for summaries and actions</span>
+      </div>
+      {hasProviders && <button type="button" onClick={() => setShowForm(true)}>Change</button>}
+    </article>;
+  }
+
+  if (hasOllamaModels && !otherProvider) {
+    return <div className={styles.settingsForm}>
+      <small>Not required for local transcription. Ollama is running on this computer.</small>
+      {models.length > 1 && <FieldInput field={{ name: 'model', label: 'Model', type: 'select', options: models.map((name) => ({ value: name, label: name })) }} value={picked} onChange={(value) => { setModel(text(value)); setAgreed(false); use.reset(); }} />}
+      {askConsent && <label className={styles.check}><input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />Send meeting data to {destination}</label>}
+      <Toolbar>
+        <button type="button" disabled={!nativeAvailable() || (askConsent && !agreed) || use.isPending} onClick={() => use.mutate()}>{use.isPending ? 'Saving…' : `Use ${picked}`}</button>
+        {hasProviders && <button type="button" onClick={() => setOtherProvider(true)}>Use another provider</button>}
+      </Toolbar>
+      {Boolean(use.error) && <ErrorNotice error={use.error} />}
+      {use.isSuccess && <Notice>Summaries are set up.</Notice>}
+    </div>;
+  }
+
+  if (!showForm && !otherProvider) {
+    return <div className={styles.settingsForm}>
+      <small>Transcription works without this. You can add summaries later in Settings.</small>
+      {hasProviders && <Toolbar><button type="button" onClick={() => setShowForm(true)}>Set up summaries</button></Toolbar>}
+    </div>;
+  }
+
+  if (!hasProviders) {
+    return <small>No summary providers are available yet.</small>;
+  }
+
+  return <LlmSetup />;
 }
 
-/** First-run setup: pick transcription, then summaries. */
+/** First-run setup: pick transcription, then optional summaries. */
 export function GetStarted({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const status = useResource('setup.status');
   const catalog = useCatalog();
-  const asr = items(catalog.data).filter((row) => row.role === 'asr' && !row.blocked_reason);
+  const allItems = items(catalog.data);
+  const asr = allItems.filter((row) => row.role === 'asr' && !row.blocked_reason);
   const recommended = asr.find((row) => id(row) === 'whisper-large-v3-turbo' && row.gpu === true) ?? asr.find((row) => id(row) === 'parakeet-tdt-v3-int8') ?? asr[0];
   const current = text(object(status.data?.asr).model_id, '');
-  const anyDownloading = items(catalog.data).some(downloading);
+  const anyDownloading = allItems.some(downloading);
   const ready = status.data?.asr_ready === true;
   const closeLabel = anyDownloading ? 'Continue in background' : ready ? 'Done' : 'Skip for now';
   return <Modal open={open} onOpenChange={onOpenChange} title="Get started">
-    <h3>Transcription</h3>
-    <AsyncView query={catalog}>{() => <>
-      {recommended && <ModelRow entry={recommended} current={current} />}
-      {asr.length > 1 && <FilterDisclosure title="Other models">{asr.filter((row) => row !== recommended).map((row) => <ModelRow key={id(row)} entry={row} current={current} />)}</FilterDisclosure>}
+    <h3>Local transcription</h3>
+    <AsyncView query={catalog} isEmpty={asr.length === 0} empty={<Empty title="No local transcription models available" />}>{() => <>
+      {recommended && <ModelRow entry={recommended} catalogItems={allItems} current={current} recommended />}
+      {asr.length > 1 && <FilterDisclosure title="Other models">{asr.filter((row) => row !== recommended).map((row) => <ModelRow key={id(row)} entry={row} catalogItems={allItems} current={current} />)}</FilterDisclosure>}
     </>}</AsyncView>
-    <h3>Summaries</h3>
+    <h3>Summaries (optional)</h3>
     <SummarySetup />
-    <Toolbar><button type="button" onClick={() => onOpenChange(false)}>{closeLabel}</button></Toolbar>
+    <button type="button" onClick={() => onOpenChange(false)}>{closeLabel}</button>
   </Modal>;
 }
 

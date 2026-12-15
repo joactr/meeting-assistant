@@ -68,7 +68,7 @@ function Retranscribe({ meetingId, hasMedia, disabled }: { meetingId: string; ha
   const [grant, setGrant] = useState<RecordData | null>(null);
   const [grantError, setGrantError] = useState<unknown>();
   const profiles = useResource('entity.list', { collection: 'model_profiles' }, open);
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button disabled={disabled}>Re-transcribe…</button>} title="Re-transcribe">{!hasMedia && <><Notice>No saved audio. Choose the original file.</Notice><button onClick={() => { void nativeRequest('file_grant', { purpose: 'import_audio' }).then((selected) => setGrant(selected.cancelled ? null : selected)).catch(setGrantError); }}>Choose original file</button></>}
+  return <Modal open={open} onOpenChange={setOpen} trigger={<button disabled={disabled}>{hasMedia ? 'Re-transcribe…' : 'Re-transcribe from file…'}</button>} title="Re-transcribe">{!hasMedia && <><Notice>No saved audio. Choose the original file.</Notice><button onClick={() => { void nativeRequest('file_grant', { purpose: 'import_audio' }).then((selected) => setGrant(selected.cancelled ? null : selected)).catch(setGrantError); }}>Choose original file</button></>}
   {grant && <Badge>File chosen</Badge>}
   {Boolean(grantError) && <ErrorNotice error={grantError} />}
   {profiles.error && <ErrorNotice error={profiles.error} />}

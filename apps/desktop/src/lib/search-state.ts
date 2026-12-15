@@ -132,6 +132,7 @@ export function buildSearchQueryPayload(input: {
   return {
     query: input.query,
     mode: input.mode,
+    ...(input.mode !== 'keyword' ? { local_only: true } : {}),
     match_mode: input.matchMode,
     sources,
     ...(input.projectId ? { project_id: input.projectId } : {}),
@@ -140,6 +141,25 @@ export function buildSearchQueryPayload(input: {
     ...(input.toDate ? { to_date: input.toDate } : {}),
     limit: input.limit ?? 50,
     ...(input.cursor ? { cursor: input.cursor } : {}),
+  };
+}
+
+/** Ask preview payload: strictly transcript-only, matches the exact scope that Ask will send. */
+export function buildAskPreviewPayload(input: {
+  query: string;
+  mode: SearchRetrievalMode;
+  projectId: string;
+  meetingIds: string[];
+  fromDate: string;
+  toDate: string;
+}): Payload {
+  return {
+    query: input.query,
+    mode: input.mode,
+    ...(input.projectId ? { project_id: input.projectId } : {}),
+    ...(input.meetingIds.length ? { meeting_ids: input.meetingIds } : {}),
+    ...(input.fromDate ? { from_date: input.fromDate } : {}),
+    ...(input.toDate ? { to_date: input.toDate } : {}),
   };
 }
 
@@ -153,6 +173,7 @@ export function buildAskQueryPayload(input: {
   toDate: string;
   historicalConsent: boolean;
   idempotencyKey: string;
+  reviewFingerprint?: string;
 }): Payload {
   return {
     query: input.query,
@@ -164,6 +185,7 @@ export function buildAskQueryPayload(input: {
     limit: 50,
     historical_excerpt_consent: input.historicalConsent,
     idempotency_key: input.idempotencyKey,
+    ...(input.reviewFingerprint ? { review_fingerprint: input.reviewFingerprint } : {}),
   };
 }
 

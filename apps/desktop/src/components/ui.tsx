@@ -137,7 +137,7 @@ function resultRevision(result: RecordData): number | undefined {
   return typeof nested === 'number' ? nested : undefined;
 }
 
-export function CommandForm({ operation, fields, fixed = {}, submit = 'Save changes', onSuccess, confirm, children, mapPayload, danger = false, syncKey, draftKey, extraActions }: { operation: string; fields: Field[]; fixed?: Payload; submit?: string; onSuccess?: (result: RecordData) => void; confirm?: string; children?: ReactNode; mapPayload?: (payload: Payload) => Payload; danger?: boolean; syncKey?: string; draftKey?: string; extraActions?: ReactNode }) {
+export function CommandForm({ operation, fields, fixed = {}, submit = 'Save changes', onSuccess, confirm, children, mapPayload, danger = false, syncKey, draftKey, extraActions, onValuesChange }: { operation: string; fields: Field[]; fixed?: Payload; submit?: string; onSuccess?: (result: RecordData) => void; confirm?: string; children?: ReactNode; mapPayload?: (payload: Payload) => Payload; danger?: boolean; syncKey?: string; draftKey?: string; extraActions?: ReactNode | ((state: { pending: boolean }) => ReactNode); onValuesChange?: (values: Payload) => void }) {
   const command = useCommand(operation);
   const dialog = useContext(InDialog);
   const initialDraft = useRef(draftKey ? useInterface.getState().settingsDrafts[draftKey] : undefined);
@@ -255,6 +255,7 @@ export function CommandForm({ operation, fields, fixed = {}, submit = 'Save chan
     const next = { ...values, [field.name]: value };
     setValues(next);
     setDirty(true);
+    onValuesChange?.(next);
     if (draftKey) {
       const existing = useInterface.getState().settingsDrafts[draftKey];
       useInterface.getState().setSettingsDraft(draftKey, {
@@ -267,7 +268,8 @@ export function CommandForm({ operation, fields, fixed = {}, submit = 'Save chan
     command.reset();
   }} />;
   const submitButton = <button className={danger ? styles.dangerButton : dialog ? styles.primary : undefined} disabled={command.isPending || !nativeAvailable() || (!!confirm && !confirmed)} type="submit">{command.isPending ? 'Working…' : submit}</button>;
-  return <form className={styles.form} onSubmit={submitForm}>{draftKey && dirty && <Badge tone="warning">Unsaved changes</Badge>}{remoteChanged && <Notice danger>These settings changed elsewhere. Your unsaved edits are kept.<Toolbar><button type="button" disabled={command.isPending} onClick={reloadSaved}>Use saved settings</button><button type="button" disabled={command.isPending || !nativeAvailable() || (!!confirm && !confirmed)} onClick={() => submitValues(fixed.expected_revision)}>Replace saved settings</button></Toolbar></Notice>}{fields.filter((field) => !field.advanced).map(input)}{fields.some((field) => field.advanced) && <details className={styles.details}><summary>More options</summary><div className={styles.form}>{fields.filter((field) => field.advanced).map(input)}</div></details>}{children}{confirm && <label className={styles.check}><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} required />{confirm}</label>}{Boolean(command.error || localError) && <ErrorNotice error={command.error ?? localError} retry={() => submitValues()} reload={syncKey !== undefined ? reloadSaved : undefined} />}{command.isSuccess && <Notice>Saved.</Notice>}{extraActions ? <Toolbar>{submitButton}{extraActions}</Toolbar> : submitButton}</form>;
+  const renderedExtraActions = typeof extraActions === 'function' ? extraActions({ pending: command.isPending }) : extraActions;
+  return <form className={styles.form} onSubmit={submitForm}>{draftKey && dirty && <Badge tone="warning">Unsaved changes</Badge>}{remoteChanged && <Notice danger>These settings changed elsewhere. Your unsaved edits are kept.<Toolbar><button type="button" disabled={command.isPending} onClick={reloadSaved}>Use saved settings</button><button type="button" disabled={command.isPending || !nativeAvailable() || (!!confirm && !confirmed)} onClick={() => submitValues(fixed.expected_revision)}>Replace saved settings</button></Toolbar></Notice>}{fields.filter((field) => !field.advanced).map(input)}{fields.some((field) => field.advanced) && <details className={styles.details}><summary>More options</summary><div className={styles.form}>{fields.filter((field) => field.advanced).map(input)}</div></details>}{children}{confirm && <label className={styles.check}><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} required />{confirm}</label>}{Boolean(command.error || localError) && <ErrorNotice error={command.error ?? localError} retry={() => submitValues()} reload={syncKey !== undefined ? reloadSaved : undefined} />}{command.isSuccess && <Notice>Saved.</Notice>}{renderedExtraActions ? <Toolbar>{submitButton}{renderedExtraActions}</Toolbar> : submitButton}</form>;
 }
 export function CommandButton({ operation, payload = {}, children, danger = false, disabled = false, onSuccess }: { operation: string; payload?: Payload; children: ReactNode; danger?: boolean; disabled?: boolean; onSuccess?: (result: RecordData) => void }) {
   const command = useCommand(operation);

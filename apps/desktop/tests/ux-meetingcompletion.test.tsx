@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetWorkspaceDrafts } from '../src/lib/drafts';
 import { useInterface } from '../src/lib/ui-store';
 import { HumanNotes } from '../src/features/notes';
-import { ClosingSummary, ExportControls, FinalizationPanel, ProcessingStatus } from '../src/features/meeting';
+import { ExportControls, FinalizationPanel, ProcessingStatus } from '../src/features/meeting';
 import { MinutesPanel } from '../src/features/minutes';
 import { Citation, CitedResult, QuestionsPanel } from '../src/features/outcomes';
 import type { RecordData } from '../src/lib/data';
@@ -215,16 +215,10 @@ describe('meeting completion UX improvements', () => {
     });
 
     const meeting: RecordData = { id: 'm-f9', title: 'Retro', state: 'processing', revision: 1 };
-    const { client } = renderWithRouter(
-      <>
-        <ProcessingStatus meeting={meeting} />
-        <ClosingSummary meeting={meeting} />
-      </>,
-    );
+    const { client } = renderWithRouter(<ProcessingStatus meeting={meeting} />);
 
     await waitFor(() => expect(screen.getByTestId('processing-status')).toHaveTextContent('Identifying speakers'));
-    const viewButtons = screen.getAllByRole('button', { name: 'View processing' });
-    fireEvent.click(viewButtons[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'View processing' }));
     expect(useInterface.getState().panel).toBe('Minutes');
 
     // Stage fails -> recovery action is shown and triggers meetings.retry.

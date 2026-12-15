@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - End-to-end test of the real Rust event relay against the real engine WebSocket, run as part of the smoke.
 - **Quick find (Ctrl+K)** across meetings, projects, transcripts, notes, actions and approved minutes. On Search, Ctrl+K refocuses the query. Keyword search supports source filters, quoted phrases and any/all word matching.
 - **Capture readiness before Start:** shows sources with a level test, transcription status, local or remote destination, whether audio is saved, and model download progress.
-- **Closing summary on Outcomes:** note draft status, processing stage and recovery, minutes and export in one place. After Stop, a status line shows the real processing stage, with View processing and Retry.
+- **Summary & actions** shows whether the transcript, summary or minutes are ready. After Stop, a status line shows the current processing stage and offers a retry if it fails. Copy recap and Export are in the meeting header.
 - Model downloads can be cancelled. Retry cancels and restarts the download, resuming from partial files, and progress stays visible in the top bar after Continue in background.
 - Indexed, cursor-based keyword search pages in SQLite. Going back restores the submitted query, filters, page and scroll position without resending Ask requests.
 - Follow-ups link to their source meeting, can show dismissed items, match assignees ignoring case, and offer Clear filters.
@@ -31,7 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Promoting analysis after speaker changes.** Promoting a candidate generated before a speaker identity changed (for example after adopting a voice profile) is rejected as stale; regenerate it first.
 - **Development Node.js version.** Node 24 (`24.22.1`, pinned in `apps/desktop/.nvmrc` and `apps/desktop/.node-version`) is required for development.
 - Local and release build tooling now packages and verifies all seven CPU worker families with artifact-bound license review files, and downloads `pyannote/speaker-diarization-community-1` from the ungated mirror without requiring Hugging Face credentials.
-- **One New meeting entry.** The top bar has a single New meeting button. Its dialog offers Start now (primary) and Create meeting, both using the typed name and options.
+- **New meeting** shows the selected audio sources before you choose **Start recording** or **Create without recording**.
+- Setup recommends a local transcription model and shows the total download before you accept. Summaries are optional.
+- The library hides filters until you need them. In a narrow window, **Notes** opens beside the transcript. Press Escape to return to the same spot.
+- Enter searches locally. **Ask AI…** lets you check the destination and transcript excerpts before sending. If either changes, the app asks you to review them again.
 - **Ctrl+Shift+M asks before stopping a recording.**
 - Make minutes saves pending notes first, and stops on a notes conflict.
 - Notes conflicts show a readable comparison with Use newer notes and Save my notes instead.

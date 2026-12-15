@@ -167,6 +167,10 @@ async def test_older_compatible_pack_counts_as_installed_until_damaged(workspace
     want = descriptor["runtime_manifest"]
     stale = {**want, "executable_sha256": "0" * 64, "files": []}  # an older build of the same pack
     pack(root, descriptor["id"], "older-revision", manifest=stale, resolved={})
+    shared = {i["id"]: i for i in (await workspace.adispatch("catalog.list", {}))["items"]}
+    assert shared[descriptor["id"]]["installed"] is True
+    assert shared[MODEL]["files_installed"] is False
+    assert shared[MODEL]["installed"] is False
     (root / MODEL / model["revision"]).mkdir(parents=True)
 
     async def listed() -> dict:
@@ -176,7 +180,9 @@ async def test_older_compatible_pack_counts_as_installed_until_damaged(workspace
 
     assert (await listed())["installed"] is True
     workspace.inference.model_runtime.damaged.add(descriptor["id"])
-    assert (await listed())["installed"] is False
+    damaged = await listed()
+    assert damaged["installed"] is False
+    assert damaged["files_installed"] is True
     protocol = json.dumps({**stale, "protocol_major": 2})
     (root / descriptor["id"] / "older-revision" / "runtime-manifest.json").write_text(protocol)
     workspace.inference.model_runtime.damaged.clear()

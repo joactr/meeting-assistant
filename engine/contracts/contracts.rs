@@ -51,6 +51,7 @@ pub const OPERATION_IDS: &[&str] = &[
     "analysis.promote",
     "analysis.read",
     "analysis.status",
+    "ask.preview",
     "ask.query",
     "backup.create",
     "backup.restore",

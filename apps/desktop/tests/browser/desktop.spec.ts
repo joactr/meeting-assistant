@@ -11,7 +11,7 @@ test('browser clearly disables native journeys and never calls a direct backend'
   await page.getByRole('button', { name: 'New meeting', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New meeting' });
   await dialog.getByLabel('Meeting name (optional)').fill('Browser is not a recorder');
-  await expect(dialog.getByRole('button', { name: 'Create meeting' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Create without recording' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await page.getByRole('main').getByRole('button', { name: 'Import audio' }).click();

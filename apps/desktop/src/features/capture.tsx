@@ -96,7 +96,7 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
       if (!intent.current || intent.current.operation !== operation) intent.current = { operation, payload: { meeting_id: id(meeting), expected_revision: revision(meeting), idempotency_key: crypto.randomUUID(), ...(operation === 'start' ? { sources, participant_notice_acknowledged: true, recording_enabled: recordAudio, recording_notice_acknowledged: recordAudio, ...(vocabularyReviewed && acknowledgementKey ? { vocabulary_acknowledgement: acknowledgementKey } : {}) } : {}) } };
       return request(`meetings.${operation}`, intent.current.payload);
     },
-    onSuccess: async (_result, operation) => { intent.current = null; setStartOpen(false); setStopOpen(false); if (operation === 'stop') setPanel('Outcomes'); await client.invalidateQueries({ queryKey: ['engine'] }); },
+    onSuccess: async (_result, operation) => { intent.current = null; setStartOpen(false); setStopOpen(false); if (operation === 'stop') setPanel('Summary & actions'); await client.invalidateQueries({ queryKey: ['engine'] }); },
   });
   const omittedTerms = vocabulary.data?.omitted;
   const omitted = Array.isArray(omittedTerms) ? omittedTerms.map((term) => typeof term === 'string' ? term : label(object(term))) : [];

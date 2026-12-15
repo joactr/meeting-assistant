@@ -1,6 +1,5 @@
-/* Hallmark · dropped onClick={() => setDraft(null)}, onClick={() => setDraft(row)}, onOpenChange={setPrepareOpen}, onSuccess={() => setDraft(null)}, onSuccess={(result) => { setDraft(item(result)); setPrepareOpen(false); }} · minutes are made and saved in one step; no review, candidates or AI policy field */
-/* Hallmark · dropped onClick={() => exit.mutate()}, edit(blocks.filter((candidate), select(id(row)); setMenu({ row · quit takes a cancel flag, note remove asks twice, the mark-important dialog was renamed */
-import { Fragment, useEffect, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { NotebookPen, X } from 'lucide-react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { listen } from '@tauri-apps/api/event';
@@ -33,13 +32,13 @@ export function MeetingPage({ meetingId, utteranceId }: { meetingId: string; utt
     if (utteranceId) selectUtterance({ meetingId, utteranceId });
     else {
       selectUtterance(null);
-      if (action) setPanel('Outcomes');
+      if (action) setPanel('Summary & actions');
       if (minutes) setPanel('Minutes');
     }
   }, [meetingId, utteranceId, action, minutes, selectUtterance, setPanel]);
   // Deleted elsewhere (another window, the API): say so instead of a raw not_found error.
   if (query.error instanceof ApplicationError && query.error.code === 'not_found') return <Empty title="This meeting no longer exists"><Link to="/">Back to the library</Link></Empty>;
-  return <AsyncView query={query}>{(data) => <MeetingWorkspace meeting={item(data)} />}</AsyncView>;
+  return <AsyncView query={query}>{(data) => <MeetingWorkspace key={meetingId} meeting={item(data)} />}</AsyncView>;
 }
 
 function MeetingWorkspace({ meeting }: { meeting: RecordData }) {
@@ -52,9 +51,57 @@ function MeetingWorkspace({ meeting }: { meeting: RecordData }) {
     {meeting.state === 'draft' && <ResumeMeeting key={meetingId} meeting={meeting} />}
     <div className={styles.meeting}><div className={styles.record}><TabSet label="Meeting panels" value={panel} onValueChange={setPanel} tabs={[
     { label: 'Transcript', content: <><Transcript meetingId={meetingId} recording={recording} />{!recording && <CandidatePanel meetingId={meetingId} />}</> },
-    { label: 'Outcomes', content: <><ClosingSummary meeting={meeting} /><AnalysisPanel meetingId={meetingId} /><ActionsPanel meetingId={meetingId} /><AnalysisPanel meetingId={meetingId} task="topics" /><QuestionsPanel meetingId={meetingId} /><ImportantPanel meetingId={meetingId} /></> },
+    { label: 'Summary & actions', content: <><AnalysisPanel meetingId={meetingId} /><ActionsPanel meetingId={meetingId} /><AnalysisPanel meetingId={meetingId} task="topics" /><QuestionsPanel meetingId={meetingId} /><ImportantPanel meetingId={meetingId} /></> },
     { label: 'Minutes', content: <><MinutesPanel meeting={meeting} /><FinalizationPanel meetingId={meetingId} /></> },
-  ]} /></div><aside className={styles.margin} aria-label="Your notes"><HumanNotes meetingId={meetingId} />{!recording && <ReplayPanel meetingId={meetingId} recording={recording} />}</aside></div></>;
+  ]} /></div>
+      <aside className={styles.margin} aria-label="Meeting tools">
+        <MeetingNotes meetingId={meetingId} />
+        {!recording && <ReplayPanel meetingId={meetingId} recording={recording} />}
+      </aside>
+    </div></>;
+}
+
+// Keep one editor mounted across resizes, including while a note save is in flight.
+function MeetingNotes({ meetingId }: { meetingId: string }) {
+  const target = useMeetingTarget('note');
+  const [open, setOpen] = useState(Boolean(target));
+  const trigger = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const dirty = useSyncExternalStore(subscribeDraftState, () => hasPendingDrafts(`notes:${meetingId}`));
+  useEffect(() => { setOpen(Boolean(target)); }, [target]);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event): void => {
+      const el = event.target;
+      if (el instanceof Element && el.closest('main') && !sheet.current?.contains(el) && !trigger.current?.contains(el)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [open]);
+  const close = (): void => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return <>
+    <button ref={trigger} type="button" className={styles.notesToggle} aria-expanded={open} aria-controls="meeting-notes" onClick={() => {
+      setOpen(true);
+      requestAnimationFrame(() => {
+        const editor = sheet.current?.querySelector('textarea') ?? sheet.current?.querySelector('section button');
+        if (editor instanceof HTMLElement) editor.focus();
+        else sheet.current?.focus();
+      });
+    }}><NotebookPen size={16} aria-hidden="true" />Notes{dirty && <span aria-label="Unsaved changes">*</span>}</button>
+    <div ref={sheet} id="meeting-notes" className={styles.notesSheet} data-open={open} tabIndex={-1} onKeyDown={(event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && trigger.current?.offsetWidth) close();
+    }}>
+      <HumanNotes meetingId={meetingId} />
+      <button type="button" className={styles.closeNotes} aria-label="Close notes" onClick={close}><X size={18} aria-hidden="true" /></button>
+    </div>
+  </>;
 }
 
 const CAPTURE_ALERTS: Record<string, string> = {
@@ -161,7 +208,7 @@ export function CaptureAlert({ meeting }: { meeting: RecordData }) {
 
 type MeetingDialog = 'export' | 'edit' | 'language' | 'speakers' | 'delete' | null;
 
-/** One primary action (Export) plus an overflow menu; each dialog stays mounted so the menu can close first. */
+/** Keep the dialogs mounted when their menu closes. */
 function MeetingActions({ meeting }: { meeting: RecordData }) {
   const navigate = useNavigate();
   const projects = useResource('projects.list');
@@ -169,7 +216,7 @@ function MeetingActions({ meeting }: { meeting: RecordData }) {
   const bind = (name: Exclude<MeetingDialog, null>) => ({ open: dialog === name, onOpenChange: (open: boolean) => setDialog(open ? name : null) });
   return <>
     <button onClick={() => setDialog('export')}>Export…</button>
-    {meeting.state === 'complete' && <CopySummary meeting={meeting} />}
+    {meeting.state === 'complete' && <CopyRecap meeting={meeting} />}
     <ActionMenu label="More meeting actions" actions={[
       { label: 'Edit details…', onSelect: () => setDialog('edit') },
       { label: 'Speakers…', onSelect: () => setDialog('speakers') },
@@ -184,17 +231,27 @@ function MeetingActions({ meeting }: { meeting: RecordData }) {
   </>;
 }
 
-/** The same text as "Copy email" (summary, decisions, actions), one click away. */
-function CopySummary({ meeting }: { meeting: RecordData }) {
+function useHasSummary(meetingId: string, enabled: boolean) {
+  const summary = useResource('analysis.list', { meeting_id: meetingId, task: 'summary' }, enabled);
+  return items(summary.data).some((row) => row.state === 'promoted');
+}
+
+function CopyRecap({ meeting }: { meeting: RecordData }) {
+  const meetingId = id(meeting);
+  const minutes = useResource('minutes.get', { meeting_id: meetingId });
+  const hasMinutes = Boolean(id(object(minutes.data?.item)));
+  const hasSummary = useHasSummary(meetingId, !hasMinutes);
   const copy = useMutation({
     mutationFn: async () => {
       const result = await request('export.create', { meeting_id: id(meeting), expected_revision: revision(meeting), format: 'email', include_transcript: false });
-      if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('There is no summary to copy yet.');
+      if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('There is no recap to copy yet.');
       await nativeRequest('clipboard_share', { request: { operation: 'copy', text: result.text, recipients: [], subject: text(meeting.title) } });
     },
   });
   useEffect(() => { if (!copy.isSuccess) return; const timer = setTimeout(copy.reset, 2000); return () => clearTimeout(timer); }, [copy.isSuccess]);
-  return <><button data-testid="copy-summary" disabled={copy.isPending} onClick={() => copy.mutate()}>{copy.isSuccess ? 'Copied' : 'Copy summary'}</button>{copy.error && <ErrorNotice error={copy.error} />}</>;
+  if (!hasMinutes && !hasSummary) return null;
+  const contents = hasMinutes ? 'approved minutes' : 'summary';
+  return <><button title={`Copy the ${contents}, actions and included moments`} disabled={copy.isPending} onClick={() => copy.mutate()}>{copy.isSuccess ? 'Copied' : 'Copy recap'}</button>{copy.error && <ErrorNotice error={copy.error} />}</>;
 }
 
 const STAGES: Record<string, string> = { drain: 'Finishing the transcript', final_diarization: 'Identifying speakers', final_analysis: 'Writing summary, actions and topics', minutes: 'Writing minutes', memory: 'Updating project memory', index: 'Indexing for search' };
@@ -244,80 +301,51 @@ function useFinalizationOverview(meeting: RecordData) {
   const runningJob = jobs.find((job) => job.status === 'running') ?? jobs.find((job) => job.status === 'queued');
   const failedJob = jobs.find((job) => job.status === 'failed' || job.status === 'cancelled');
   const softFailed = !failedJob ? jobs.find((job) => stageReasons(job, stageOf(job), tasks, hasMinutes).size > 0) : undefined;
-  return { jobsQuery, tasksQuery, minutesQuery, jobs, tasks, hasMinutes, runningJob, failedJob, softFailed };
+  return { minutesQuery, tasks, hasMinutes, runningJob, failedJob, softFailed };
 }
 
 /** One status line under the title after Stop: real stage from job data, View processing, and recovery action on failure. */
 export function ProcessingStatus({ meeting }: { meeting: RecordData }) {
   const state = text(meeting.state, 'draft');
   const setPanel = useInterface((s) => s.setPanel);
-  const { runningJob, failedJob, softFailed } = useFinalizationOverview(meeting);
+  const { runningJob, failedJob, softFailed, hasMinutes, minutesQuery, tasks } = useFinalizationOverview(meeting);
+  const panel = useInterface((s) => s.panel);
+  const meetingId = id(meeting);
+  const dirty = useSyncExternalStore(subscribeDraftState, () => hasPendingDrafts(`notes:${meetingId}`));
   const degraded = state === 'complete' && meeting.health === 'degraded';
-  if (state !== 'processing' && !degraded && !failedJob && !softFailed) return null;
+  const hasSummary = useHasSummary(meetingId, state === 'complete' && !hasMinutes);
+  if (!runningJob && !failedJob && !softFailed && !degraded && state !== 'processing') {
+    if (state !== 'complete' || panel !== 'Summary & actions' || !minutesQuery.isSuccess) return null;
+    return <div className={styles.status} role="status">
+      <span>{hasMinutes ? 'Minutes ready' : hasSummary ? 'Summary ready' : 'Transcript ready'}</span>
+      {dirty && <Badge tone="warning">Notes unsaved</Badge>}
+      {hasMinutes
+        ? <button type="button" onClick={() => setPanel('Minutes')}>View minutes</button>
+        : hasSummary && <MakeMinutesButton meeting={meeting} />}
+    </div>;
+  }
 
   const activeStage = runningJob ? stageOf(runningJob) : '';
   const failure = failedJob ?? softFailed;
   const failedStage = failure ? stageOf(failure) : '';
+  const failedTasks = softFailed ? [...stageReasons(softFailed, failedStage, tasks, hasMinutes).values()].flatMap((reason) => reason.names) : [];
+  const failedLabel = failedTasks.join(', ') || STAGE_TITLES[failedStage] || failedStage.replaceAll('_', ' ');
   const word = runningJob
     ? (STAGES[activeStage] ?? `Running ${activeStage.replaceAll('_', ' ')}`)
     : failure
-      ? `${STAGE_TITLES[failedStage] ?? failedStage.replaceAll('_', ' ')} ${failedJob?.status === 'cancelled' ? 'cancelled' : 'failed'}`
+      ? `${failedLabel} ${failedJob?.status === 'cancelled' ? 'cancelled' : 'failed'}`
       : degraded
         ? 'Some AI results failed'
         : 'Processing';
   const isFailure = !runningJob && (Boolean(failure) || degraded);
-  const meetingId = id(meeting);
 
   return <div className={styles.status} role="status" data-testid="processing-status">
     <span className={`${styles.statusWord} ${isFailure ? styles.attention : ''}`}>{word}</span>
+    {dirty && <Badge tone="warning">Notes unsaved</Badge>}
     <button type="button" className={buttonClass.quiet} onClick={() => setPanel('Minutes')}>View processing</button>
     {runningJob && <CommandButton operation="jobs.cancel" payload={{ id: id(runningJob), expected_revision: revision(runningJob) }}>Cancel</CommandButton>}
     {!runningJob && failure && <CommandButton operation="meetings.retry" payload={{ meeting_id: meetingId, stage: failedStage }}>Retry {STAGE_TITLES[failedStage]?.toLowerCase() ?? 'stage'}</CommandButton>}
   </div>;
-}
-
-/** Post-stop closing workspace strip on Outcomes: drafts saved, processing stage/recovery, minutes, and export without tab hopping. */
-export function ClosingSummary({ meeting }: { meeting: RecordData }) {
-  const state = text(meeting.state, 'draft');
-  const meetingId = id(meeting);
-  const setPanel = useInterface((s) => s.setPanel);
-  const [exportOpen, setExportOpen] = useState(false);
-  const dirty = useSyncExternalStore(
-    subscribeDraftState,
-    () => hasPendingDrafts(`notes:${meetingId}`),
-    () => false,
-  );
-  const { runningJob, failedJob, softFailed, hasMinutes } = useFinalizationOverview(meeting);
-  if (state !== 'processing' && state !== 'complete') return null;
-
-  const activeStage = runningJob ? stageOf(runningJob) : '';
-  const failure = failedJob ?? softFailed;
-  const failedStage = failure ? stageOf(failure) : '';
-  const stageText = runningJob
-    ? (STAGES[activeStage] ?? `Running ${activeStage.replaceAll('_', ' ')}`)
-    : failure
-      ? `${STAGE_TITLES[failedStage] ?? failedStage.replaceAll('_', ' ')} failed`
-      : state === 'processing'
-        ? 'Processing'
-        : 'Ready';
-
-  return <section className={styles.closingBar} aria-label="Meeting closing">
-    <div className={styles.closingMeta}>
-      <Badge tone={dirty ? 'warning' : 'success'}>{dirty ? 'Notes unsaved' : 'Notes saved'}</Badge>
-      <span>{stageText}</span>
-      <Badge tone={hasMinutes ? 'success' : 'neutral'}>{hasMinutes ? 'Minutes ready' : 'No minutes yet'}</Badge>
-    </div>
-    <Toolbar>
-      {!runningJob && failure && <CommandButton operation="meetings.retry" payload={{ meeting_id: meetingId, stage: failedStage }}>Retry</CommandButton>}
-      {hasMinutes
-        ? <button type="button" onClick={() => setPanel('Minutes')}>View minutes</button>
-        : <MakeMinutesButton meeting={meeting} />}
-      {state === 'complete' && <CopySummary meeting={meeting} />}
-      <button type="button" onClick={() => setExportOpen(true)}>Export…</button>
-      <button type="button" className={buttonClass.quiet} onClick={() => setPanel('Minutes')}>View processing</button>
-    </Toolbar>
-    <ExportControls meeting={meeting} open={exportOpen} onOpenChange={setExportOpen} />
-  </section>;
 }
 
 /** The engine marks a stage done even when its AI tasks failed softly. analysis.status holds the latest outcome per task (including later retries), so a stage fails while any of its tasks' latest outcome is a failure. */
