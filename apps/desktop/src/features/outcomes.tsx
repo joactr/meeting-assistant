@@ -7,6 +7,7 @@ import { array, clock, date, humanize, id, item, items, object, revision, text, 
 import { ActionMenu } from '../components/controls';
 import { AsyncView, Badge, CommandButton, CommandForm, ConfirmCommand, Details, EditResource, Empty, ErrorNotice, FieldInput, Modal, Notice, Panel, Toolbar, useOpenState, type Field } from '../components/ui';
 import { LlmSetupButton, NeedsLlm, SetupLink } from './providers';
+import { targetProps, useMeetingTarget } from './meeting-location';
 import styles from './workspace.module.css';
 
 export const actionFields: Field[] = [
@@ -62,12 +63,16 @@ export function Citation({ source, number: citationNumber }: { source: RecordDat
   const activeMeeting = useInterface((state) => state.activeMeeting);
   const meetingId = text(source.meeting_id) || activeMeeting || '';
   const utteranceId = text(source.utterance_id ?? source.source_utterance_id ?? source.start_utterance_id ?? source.source_id);
-  if (source.type === 'human_note' || source.provenance === 'Human note') return <Badge>Human note</Badge>;
+  if (source.type === 'human_note' || source.provenance === 'Human note') return <Badge>Your note</Badge>;
   if (!meetingId || !utteranceId) return <Badge>{citationNumber ? `[${citationNumber}] ` : ''}Source unavailable</Badge>;
-  return <Link className={styles.citation} to="/meeting/$meetingId" params={{ meetingId }} onClick={() => select(utteranceId)} title={text(source.quote ?? source.quote_snapshot ?? source.excerpt, 'Open source')}><span>{citationNumber ? `[${citationNumber}] ` : ''}{text(source.meeting_title, 'Source')} at {clock(source.start_ms)}</span>{(source.stale === true || source.stale === 1) && <Badge tone="warning">Out of date</Badge>}</Link>;
+  return <Link className={styles.citation} to="/meeting/$meetingId" params={{ meetingId }} search={{ utterance: utteranceId }} onClick={() => select({ meetingId, utteranceId })} title={text(source.quote_snapshot ?? source.quote ?? source.excerpt, 'Open source')}><span>{citationNumber ? `[${citationNumber}] ` : ''}{text(source.meeting_title, 'Source')} at {clock(source.start_ms)}</span>{(source.stale === true || source.stale === 1) && <Badge tone="warning">Out of date</Badge>}</Link>;
 }
 
+const GROUP_LABELS: Record<string, string> = { cues: 'Suggestions', follow_ups: 'Follow-ups' };
+const SOURCE_LABELS: Record<string, string> = { human_note: 'Your note', 'Human note': 'Your note' };
+
 export function CitedResult({ result }: { result: RecordData }) {
+  const target = useMeetingTarget('minutes');
   const data = object(result.result ?? result.content ?? result.payload ?? result);
   const sections = array(data.sections);
   const groups = ['cues', 'questions', 'topics', 'decisions', 'risks', 'milestones', 'deliverables', 'follow_ups', 'candidates', 'actions'].filter((key) => array(data[key]).length > 0);
@@ -83,19 +88,19 @@ export function CitedResult({ result }: { result: RecordData }) {
     {sections.map((section, index) => {
       const source = text(section.source ?? section.provenance);
       const refs = array(section.source_refs ?? section.citations);
-      return <section key={id(section) || index}>
+      return <section key={id(section) || index} {...(target === id(section) ? targetProps : {})}>
         <h3>{text(section.heading ?? section.title)}</h3>
         <p className={styles.preWrap}>{text(section.body ?? section.text)}</p>
-        {Boolean(section.human_note) && <p className={styles.preWrap}>Human note: {text(section.human_note)}</p>}
+        {Boolean(section.human_note) && <p className={styles.preWrap}>Your note: {text(section.human_note)}</p>}
         {(refs.length > 0 || (source && source !== 'transcript')) && <Toolbar>
-          {source && source !== 'transcript' && <Badge>{humanize(source)}</Badge>}
+          {source && source !== 'transcript' && <Badge>{SOURCE_LABELS[source] ?? humanize(source)}</Badge>}
           {refs.map((ref, citationIndex) => <Citation key={id(ref) || citationIndex} source={ref} number={citationIndex + 1} />)}
         </Toolbar>}
       </section>;
     })}
     {!sections.length && body && <p className={styles.preWrap}>{body}</p>}
     {groups.map((key) => <section key={key}>
-      {groups.length > 1 && <h3>{humanize(key)}</h3>}
+      {groups.length > 1 && <h3>{GROUP_LABELS[key] ?? humanize(key)}</h3>}
       {array(data[key]).map((entry, index) => <article key={id(entry) || index} className={`${styles.entry} ${entry.parent_key ? styles.child : ''}`}>
         <strong>{text(entry.title ?? entry.description ?? entry.text ?? entry.question)}</strong>
         <div className={styles.entryMeta}>
@@ -134,13 +139,22 @@ function Artifacts({ meetingId }: { meetingId: string }) {
 
 export function ActionsPanel({ meetingId }: { meetingId: string }) {
   const query = useResource('actions.list', { meeting_id: meetingId });
+  const target = useMeetingTarget('action');
+  const outsidePage = Boolean(target && query.data && !items(query.data).some((row) => id(row) === target));
+  const selected = useResource('actions.list', { meeting_id: meetingId, filters: { id: target ?? '' } }, outsidePage);
   const [open, setOpen] = useState(false);
   const [undo, setUndo] = useState<RecordData | null>(null);
-  return <Panel title="Actions" actions={<><Modal open={open} onOpenChange={setOpen} trigger={<button>Add action</button>} title="Add action"><CommandForm operation="actions.create" fixed={{ meeting_id: meetingId }} fields={actionFields} submit="Add action" onSuccess={() => setOpen(false)} /></Modal><GenerateButton meetingId={meetingId} task="actions">Extract actions</GenerateButton></>}><TaskStatus meetingId={meetingId} task="actions" /><AsyncView query={query}>{(data) => items(data).length === 0 ? <Empty title="No actions" /> : items(data).map((row) => <ActionRow key={id(row)} row={row} />)}</AsyncView>{(items(query.data).length > 0 || undo) && <Toolbar><ConfirmCommand trigger="Clear actions" title="Clear actions?" message="Removes all actions for this meeting. You can undo for ten minutes." operation="actions.clear" payload={{ meeting_id: meetingId }} onSuccess={(result) => setUndo(result)} />{undo && <CommandButton operation="undo.apply" payload={{ id: text(undo.undo_id ?? item(undo).id) }} onSuccess={() => setUndo(null)}>Undo clear</CommandButton>}</Toolbar>}</Panel>;
+  return <Panel title="Actions" actions={<><Modal open={open} onOpenChange={setOpen} trigger={<button>Add action</button>} title="Add action"><CommandForm operation="actions.create" fixed={{ meeting_id: meetingId }} fields={actionFields} submit="Add action" onSuccess={() => setOpen(false)} /></Modal><GenerateButton meetingId={meetingId} task="actions">Extract actions</GenerateButton></>}><TaskStatus meetingId={meetingId} task="actions" />
+    {outsidePage && <AsyncView query={selected}>{(data) => items(data).length
+      ? items(data).map((row) => <ActionRow key={id(row)} row={row} />)
+      : <Empty title="This action is no longer available" />}</AsyncView>}
+    <AsyncView query={query}>{(data) => items(data).length === 0 && !outsidePage ? <Empty title="No actions" /> : items(data).map((row) => <ActionRow key={id(row)} row={row} />)}</AsyncView>
+    {(items(query.data).length > 0 || undo) && <Toolbar><ConfirmCommand trigger="Clear actions" title="Clear actions?" message="Removes all actions for this meeting. You can undo for ten minutes." operation="actions.clear" payload={{ meeting_id: meetingId }} onSuccess={(result) => setUndo(result)} />{undo && <CommandButton operation="undo.apply" payload={{ id: text(undo.undo_id ?? item(undo).id) }} onSuccess={() => setUndo(null)}>Undo clear</CommandButton>}</Toolbar>}</Panel>;
 }
 
-export function ActionRow({ row }: { row: RecordData }) {
+export function ActionRow({ row, meetingTitle }: { row: RecordData; meetingTitle?: string }) {
   const navigate = useNavigate();
+  const target = useMeetingTarget('action');
   const update = useCommand('actions.update');
   const [dialog, setDialog] = useState<'edit' | 'github' | 'delete' | null>(null);
   const bind = (name: 'edit' | 'github' | 'delete') => ({ open: dialog === name, onOpenChange: (open: boolean) => setDialog(open ? name : null) });
@@ -149,7 +163,7 @@ export function ActionRow({ row }: { row: RecordData }) {
   const priority = text(row.priority, 'normal');
   const done = status === 'done';
   const meetingId = text(row.meeting_id);
-  return <article className={`${styles.taskRow} ${done ? styles.taskDone : ''}`}>
+  return <article {...(target === id(row) ? targetProps : {})} className={`${styles.taskRow} ${done ? styles.taskDone : ''}`}>
     <input type="checkbox" className={styles.taskCheck} checked={done} disabled={update.isPending || !nativeAvailable()} aria-label={`Mark "${description}" ${done ? 'not done' : 'done'}`} onChange={() => update.mutate({ id: id(row), expected_revision: revision(row), status: done ? 'open' : 'done' })} />
     <div className={styles.taskBody}>
       <strong>{description}</strong>
@@ -158,6 +172,7 @@ export function ActionRow({ row }: { row: RecordData }) {
         {(priority === 'high' || priority === 'urgent') && <Badge tone="warning">{humanize(priority)}</Badge>}
         <span>{text(row.assignee ?? row.assignee_text, 'Unassigned')}</span>
         <span>{row.due_date ? `Due ${text(row.due_date)}` : 'No deadline'}</span>
+        {meetingId && meetingTitle && <Link to="/meeting/$meetingId" params={{ meetingId }}>{meetingTitle}</Link>}
         {array(row.source_refs).map((source, index) => <Citation key={index} source={source} />)}
       </div>
       {Boolean(row.deadline_text) && <small className={styles.taskNote}>“{text(row.deadline_text)}”</small>}
@@ -178,12 +193,12 @@ export function ActionRow({ row }: { row: RecordData }) {
 export function QuestionsPanel({ meetingId }: { meetingId: string }) {
   const questions = useResource('questions.list', { meeting_id: meetingId });
   const cues = useResource('analysis.list', { meeting_id: meetingId, task: 'cues' });
-  return <Panel title="Cues & questions" actions={<GenerateButton meetingId={meetingId} task="cues">{items(cues.data).length > 0 ? 'Regenerate cues' : 'Generate cues'}</GenerateButton>}><TaskStatus meetingId={meetingId} task="cues" /><AsyncView query={cues}>{(data) => items(data).map((row) => <CitedResult key={id(row)} result={row} />)}</AsyncView><h3>Questions</h3><AsyncView query={questions}>{(data) => items(data).length === 0 ? <Empty title="No open questions" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><p>{text(row.text ?? row.question)}</p><Badge>{humanize(row.status ?? 'open')}</Badge>{array(row.source_refs).map((source, index) => <Citation key={index} source={source} />)}</div><Toolbar>{text(row.status, 'open') === 'open' ? <><CommandButton operation="questions.update" payload={{ id: id(row), expected_revision: revision(row), status: 'answered' }}>Mark answered</CommandButton><CommandButton operation="questions.update" payload={{ id: id(row), expected_revision: revision(row), status: 'dismissed' }}>Dismiss</CommandButton></> : <CommandButton operation="questions.update" payload={{ id: id(row), expected_revision: revision(row), status: 'open' }}>Reopen</CommandButton>}</Toolbar></article>)}</AsyncView></Panel>;
+  return <Panel title="Questions and reminders" actions={<GenerateButton meetingId={meetingId} task="cues">{items(cues.data).length > 0 ? 'Regenerate suggestions' : 'Generate suggestions'}</GenerateButton>}><TaskStatus meetingId={meetingId} task="cues" /><AsyncView query={cues}>{(data) => items(data).map((row) => <CitedResult key={id(row)} result={row} />)}</AsyncView><h3>Questions</h3><AsyncView query={questions}>{(data) => items(data).length === 0 ? <Empty title="No open questions" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><p>{text(row.text ?? row.question)}</p><Badge>{humanize(row.status ?? 'open')}</Badge>{array(row.source_refs).map((source, index) => <Citation key={index} source={source} />)}</div><Toolbar>{text(row.status, 'open') === 'open' ? <><CommandButton operation="questions.update" payload={{ id: id(row), expected_revision: revision(row), status: 'answered' }}>Mark answered</CommandButton><CommandButton operation="questions.update" payload={{ id: id(row), expected_revision: revision(row), status: 'dismissed' }}>Dismiss</CommandButton></> : <CommandButton operation="questions.update" payload={{ id: id(row), expected_revision: revision(row), status: 'open' }}>Reopen</CommandButton>}</Toolbar></article>)}</AsyncView></Panel>;
 }
 
 export function ImportantPanel({ meetingId }: { meetingId: string }) {
   const query = useResource('moments.list', { meeting_id: meetingId });
-  return <Panel title="Important moments"><AsyncView query={query}>{(data) => items(data).length === 0 ? <Empty title="No moments marked" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><blockquote>{text(row.source_quote ?? row.quote)}</blockquote><p>{text(row.note)}</p><Toolbar><Badge>{row.include_in_minutes === false ? 'Not in minutes' : 'In minutes'}</Badge><Citation source={{ ...row, meeting_id: meetingId }} /></Toolbar></div><Toolbar><EditResource operation="moments.update" row={row} label="Edit moment" fields={[{ name: 'note', label: 'Note', type: 'textarea' }, { name: 'include_in_minutes', label: 'Include in minutes', type: 'checkbox' }, { name: 'status', label: 'Status', type: 'select', options: ['open', 'done', 'dismissed'].map((value) => ({ value, label: humanize(value) })) }, { name: 'priority', label: 'Priority', type: 'select', options: ['low', 'normal', 'high', 'urgent'].map((value) => ({ value, label: humanize(value) })) }, { name: 'assignee', label: 'Assignee' }]} /><ConfirmCommand trigger="Delete moment" title="Delete moment?" message="The transcript is not changed." operation="moments.delete" payload={{ id: id(row), expected_revision: revision(row) }} /></Toolbar></article>)}</AsyncView></Panel>;
+  return <Panel title="Important moments"><AsyncView query={query}>{(data) => items(data).length === 0 ? <Empty title="No moments marked" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><blockquote>{text(row.quote_snapshot ?? row.source_quote ?? row.quote)}</blockquote><p>{text(row.note)}</p><Toolbar><Badge>{row.include_in_minutes === false ? 'Not in minutes' : 'In minutes'}</Badge><Citation source={{ ...row, meeting_id: meetingId }} /></Toolbar></div><Toolbar><EditResource operation="moments.update" row={row} label="Edit moment" fields={[{ name: 'note', label: 'Note', type: 'textarea' }, { name: 'include_in_minutes', label: 'Include in minutes', type: 'checkbox' }, { name: 'status', label: 'Status', type: 'select', options: ['open', 'done', 'dismissed'].map((value) => ({ value, label: humanize(value) })) }, { name: 'priority', label: 'Priority', type: 'select', options: ['low', 'normal', 'high', 'urgent'].map((value) => ({ value, label: humanize(value) })) }, { name: 'assignee', label: 'Assignee' }]} /><ConfirmCommand trigger="Delete moment" title="Delete moment?" message="The transcript is not changed." operation="moments.delete" payload={{ id: id(row), expected_revision: revision(row) }} /></Toolbar></article>)}</AsyncView></Panel>;
 }
 
 export function GitHubHandoff({ action, open: controlledOpen, onOpenChange }: { action: RecordData; open?: boolean; onOpenChange?: (open: boolean) => void }) {

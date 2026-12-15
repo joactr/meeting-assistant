@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ApplicationCommand, EventEnvelope } from '../../../../engine/contracts/types';
 import { object, text, number, type Payload, type RecordData } from './data';
+import { clearMeetingDraft, resetWorkspaceDrafts } from './drafts';
 
 export class ApplicationError extends Error {
   readonly code: string;
@@ -47,7 +48,14 @@ export async function nativeRequest<T = RecordData>(command: string, args: Paylo
 
 export async function request(operationId: string, payload: Payload = {}): Promise<RecordData> {
   const command: ApplicationCommand = { operation_id: operationId, payload };
-  return nativeRequest('engine_request', { command: { ...command } });
+  const result = await nativeRequest('engine_request', { command: { ...command } });
+  if (operationId === 'meetings.delete') {
+    const deletedId = text(payload.id) || text(payload.meeting_id);
+    if (deletedId) clearMeetingDraft(deletedId);
+  } else if (operationId === 'backup.restore' && payload.validate_only !== true) {
+    resetWorkspaceDrafts();
+  }
+  return result;
 }
 
 export type EngineEvent = EventEnvelope;
@@ -55,11 +63,21 @@ export type EngineEvent = EventEnvelope;
 // The bounded cursor is transport metadata, not a second copy of domain state.
 export class EventCursor {
   sequence = 0;
+  workspaceEpoch: string | null = null;
   private readonly seen = new Set<string>();
   private readonly revisions = new Map<string, number>();
 
   accept(event: EngineEvent): boolean {
-    if (event.protocol_version !== 1 || this.seen.has(event.event_id)) return false;
+    if (event.protocol_version !== 1) return false;
+    const epoch = typeof event.workspace_epoch === 'string' && event.workspace_epoch ? event.workspace_epoch : null;
+    if (epoch) {
+      if (this.workspaceEpoch && this.workspaceEpoch !== epoch) {
+        this.snapshot(0, epoch);
+      } else if (!this.workspaceEpoch) {
+        this.workspaceEpoch = epoch;
+      }
+    }
+    if (this.seen.has(event.event_id)) return false;
     if (event.seq && event.seq < this.sequence) return false;
     const key = `${event.meeting_id ?? ''}:${event.entity_id ?? ''}`;
     const previous = this.revisions.get(key) ?? -1;
@@ -75,11 +93,21 @@ export class EventCursor {
     return true;
   }
 
-  snapshot(sequence: number): void {
-    this.sequence = sequence;
+  snapshot(sequence: number, workspaceEpoch?: string | null): void {
+    // Accept the snapshot watermark unconditionally, including lower values after a restore/resync.
+    this.sequence = Math.max(0, sequence);
+    if (typeof workspaceEpoch === 'string' && workspaceEpoch) {
+      this.workspaceEpoch = workspaceEpoch;
+    }
     this.seen.clear();
     this.revisions.clear();
   }
+}
+
+/** Meeting ID encoded either directly on the query payload or under `filters.meeting_id`. */
+export function queryMeetingId(queryKey: readonly unknown[]): string {
+  const payload = object(queryKey[2]);
+  return text(payload.meeting_id) || text(object(payload.filters).meeting_id);
 }
 
 // Entity events that only ever change their own meeting's views (transcript, speakers, capture).
@@ -108,8 +136,8 @@ export async function subscribeEngine(client: QueryClient): Promise<() => void> 
           predicate: (query) => {
             if (query.queryKey[0] !== 'engine') return false;
             if (scopes.has(null)) return true;
-            const scoped = object(query.queryKey[2]).meeting_id;
-            return typeof scoped === 'string' && scoped ? scopes.has(scoped) : anyGlobal;
+            const scoped = queryMeetingId(query.queryKey);
+            return scoped ? scopes.has(scoped) : anyGlobal;
           },
         }, { cancelRefetch: false });
         // At most one reload per second: a live meeting emits several events a second and
@@ -118,34 +146,91 @@ export async function subscribeEngine(client: QueryClient): Promise<() => void> 
       }
     } finally { refreshing = false; }
   };
+  // Coalesced, non-cancelling refresh for live transcript arrivals: keeps new utterances
+  // responsive without cancelling in-flight native requests or piling up concurrent reloads.
+  let refreshingTranscripts = false;
+  let pendingTranscripts = new Set<string>();
+  const refreshTranscript = async (meetingId: string): Promise<void> => {
+    pendingTranscripts.add(meetingId);
+    if (refreshingTranscripts || disposed) return;
+    refreshingTranscripts = true;
+    try {
+      while (pendingTranscripts.size && !disposed) {
+        const meetings = pendingTranscripts;
+        pendingTranscripts = new Set();
+        await client.invalidateQueries({
+          predicate: (query) =>
+            query.queryKey[0] === 'engine'
+            && query.queryKey[1] === 'transcript.list'
+            && meetings.has(queryMeetingId(query.queryKey)),
+        }, { cancelRefetch: false });
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } finally { refreshingTranscripts = false; }
+  };
   let reconciling = false;
-  const reconcile = async (): Promise<void> => {
+  const reconcile = async (watermark?: number): Promise<void> => {
     if (reconciling) return;
     reconciling = true;
     try {
-      const snapshot = await request('events.snapshot', { after_seq: cursor.sequence });
-      cursor.snapshot(number(snapshot.sequence ?? snapshot.seq ?? snapshot.watermark));
+      const snapshot = await request('events.snapshot', { after_seq: watermark ?? cursor.sequence });
+      const next = snapshot.sequence ?? snapshot.seq ?? snapshot.watermark ?? watermark;
+      const snapshotEpoch = typeof snapshot.workspace_epoch === 'string' && snapshot.workspace_epoch ? snapshot.workspace_epoch : null;
+      if (snapshotEpoch && cursor.workspaceEpoch && cursor.workspaceEpoch !== snapshotEpoch) {
+        resetWorkspaceDrafts();
+      }
+      cursor.snapshot(number(next), snapshotEpoch);
       await refresh();
     } finally { reconciling = false; }
   };
-  const unlisten = await listen<EngineEvent>('engine-event', ({ payload }) => {
+  const unlisten = await listen<EngineEvent & { watermark?: number; reason?: string; workspace_epoch?: string }>('engine-event', ({ payload }) => {
+    const payloadEpoch = typeof payload.workspace_epoch === 'string' && payload.workspace_epoch ? payload.workspace_epoch : null;
+    const epochChanged = Boolean(payloadEpoch && cursor.workspaceEpoch && cursor.workspaceEpoch !== payloadEpoch);
     if (payload.type === 'resync_required' || payload.type === 'engine.reconnected' || payload.type === 'native.engine.ready') {
-      void reconcile().catch(() => refresh());
+      const watermark = typeof payload.watermark === 'number' ? payload.watermark : undefined;
+      if (payload.type === 'resync_required') {
+        // Reset drafts when the workspace was replaced (explicit epoch change or workspace_replaced,
+        // with cursor_ahead retained as fallback). Never reset on slow_consumer or retention_gap
+        // when the epoch is unchanged.
+        if (epochChanged || payload.reason === 'workspace_replaced' || payload.reason === 'cursor_ahead') {
+          resetWorkspaceDrafts();
+        }
+        if (watermark !== undefined) {
+          cursor.snapshot(watermark, payloadEpoch);
+        } else if (payloadEpoch) {
+          cursor.workspaceEpoch = payloadEpoch;
+        }
+      } else if (epochChanged) {
+        resetWorkspaceDrafts();
+        cursor.snapshot(watermark ?? 0, payloadEpoch);
+      }
+      void reconcile(watermark).catch(() => refresh());
       return;
     }
+    if (epochChanged) resetWorkspaceDrafts();
     if (!cursor.accept(payload)) return;
+    if (payload.type === 'workspace.restored') resetWorkspaceDrafts();
+    if (payload.type === 'meetings.deleted') {
+      const deletedId = text(payload.entity_id) || text(payload.meeting_id);
+      if (deletedId) clearMeetingDraft(deletedId);
+    }
     // Live captions and level meters render straight from the event; nothing stored to reload.
     // (Level events arrive several times a second and otherwise reloaded every query, including
     // the second-long setup.status, on a 2 s loop for the whole meeting.)
-    if (payload.type === 'transcript.interim' || payload.type === 'native.audio.level' || payload.type === 'native.media.playback') return;
-    // A new line is what people watch for: reload the transcript now, not on the next throttled pass.
+    if (payload.type === 'transcript.interim' || payload.type === 'native.audio.level') return;
+    if (payload.type === 'native.media.playback') {
+      const data = object(payload.data);
+      client.setQueriesData({ queryKey: ['native', 'playback'] }, (current) => ({ ...object(current), ...data }));
+      return;
+    }
+    // A new line is what people watch for: reload the transcript through the coalesced, non-cancelling path.
     // (Its transcript.utterance_final shares the entity revision and is deduplicated above.)
-    if (payload.type === 'utterances.created' && payload.meeting_id) void client.invalidateQueries({ queryKey: ['engine', 'transcript.list', { meeting_id: payload.meeting_id }] });
+    if (payload.type === 'utterances.created' && payload.meeting_id) void refreshTranscript(payload.meeting_id);
     // Query keys include meeting IDs. Foreign events never replace another meeting's rows.
     void refresh(payload.meeting_id ?? null, !payload.meeting_id || !MEETING_ONLY.test(payload.type));
   });
   const onFocus = (): void => { void reconcile().catch(() => undefined); };
   window.addEventListener('focus', onFocus);
   await reconcile().catch(() => undefined);
-  return () => { disposed = true; pendingScopes.clear(); unlisten(); window.removeEventListener('focus', onFocus); };
+  return () => { disposed = true; pendingScopes.clear(); pendingTranscripts.clear(); unlisten(); window.removeEventListener('focus', onFocus); };
 }

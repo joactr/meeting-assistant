@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useResource } from '../lib/queries';
 import { array, date, id, item, items, label, object, revision, text, type RecordData } from '../lib/data';
 import { MeetingPicker } from '../components/controls';
@@ -33,9 +33,10 @@ function NewProject({ onCreated }: { onCreated: (projectId: string) => void }) {
   return <Modal open={open} onOpenChange={setOpen} trigger={<button>New project</button>} title="New project"><CommandForm operation="projects.create" fields={projectFields} submit="Create project" onSuccess={(result) => { onCreated(id(item(result))); setOpen(false); }} /></Modal>;
 }
 
-export function ProjectsPage() {
+export function ProjectsPage({ initialProjectId = '' }: { initialProjectId?: string }) {
   const projects = useResource('projects.list');
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(initialProjectId);
+  useEffect(() => { if (initialProjectId) setProjectId(initialProjectId); }, [initialProjectId]);
   const all = items(projects.data);
   const active = all.filter((project) => !project.archived_at);
   const archived = all.filter((project) => project.archived_at);
@@ -63,11 +64,51 @@ export function Vocabulary({ projectId = '' }: { projectId?: string }) {
     {compiled && <><Details value={compiled} />{compiled.acknowledgement_required === true ? <CommandButton operation="vocabulary.compile" payload={{ project_id: projectId || null, profile_id: profileId, acknowledgement: compiled.acknowledgement_key ?? '' }} onSuccess={setCompiled}>Acknowledge omitted terms</CommandButton> : <Notice>Reviewed.</Notice>}</>}</Modal>
   </Panel>;
 }
+const BRIEFING_KIND_LABEL: Record<string, string> = {
+  pre: 'Before: recent related meetings',
+  post: 'After: what changed',
+};
+
+function BriefingItem({ row }: { row: RecordData }) {
+  const resultId = text(row.result_id);
+  const result = useResource('analysis.read', { id: resultId }, Boolean(resultId));
+  const kind = text(row.kind);
+  const stale = row.stale === true || row.stale === 1;
+  return <article className={styles.actionRow}>
+    <div>
+      <Toolbar>
+        {kind && <Badge>{BRIEFING_KIND_LABEL[kind] ?? kind}</Badge>}
+      </Toolbar>
+      <AsyncView query={result}>{(data) => <CitedResult result={{ ...item(data), stale: stale || Boolean(item(data).stale) }} />}</AsyncView>
+    </div>
+  </article>;
+}
+
 function ContextPanel({ projectId }: { projectId: string }) {
   const memory = useResource('entity.list', { collection: 'memory_segments', filters: { project_id: projectId } });
   const briefings = useResource('entity.list', { collection: 'briefings', filters: { project_id: projectId } });
   const [meetingId, setMeetingId] = useState('');
-  return <Panel title="Context"><AsyncView query={memory}>{(data) => items(data).length === 0 ? <Empty title="No context yet" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><p>{text(row.text ?? row.body ?? row.content)}</p>{row.stale === true && <Badge tone="warning">Out of date</Badge>}<Citation source={row} /><Details value={row} /></div></article>)}</AsyncView><Modal trigger={<button>Generate briefing…</button>} title="Generate briefing"><CommandForm operation="analysis.generate" fixed={{ task: 'briefings', project_id: projectId, meeting_id: meetingId, idempotency_key: crypto.randomUUID() }} mapPayload={(payload) => { if (!payload.meeting_id) throw new Error('Choose a meeting.'); return payload; }} fields={[{ name: 'briefing_kind', label: 'Briefing', type: 'select', value: 'pre', options: [{ value: 'pre', label: 'Before: recent related meetings' }, { value: 'post', label: 'After: what changed' }] }, { name: 'human_agenda', label: 'Agenda', type: 'textarea' }]} submit="Generate"><MeetingPicker title="Meeting" values={meetingId ? [meetingId] : []} onChange={(values) => setMeetingId(values[0] ?? '')} /></CommandForm></Modal><AsyncView query={briefings}>{(data) => items(data).map((row) => <CitedResult key={id(row)} result={row} />)}</AsyncView></Panel>;
+  const [open, setOpen] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  return <Panel title="Context">
+    <AsyncView query={memory}>{(data) => items(data).length === 0 ? <Empty title="No context yet" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><p className={styles.preWrap}>{text(row.summary ?? row.text ?? row.body ?? row.content)}</p>{(row.stale === true || row.stale === 1) && <Badge tone="warning">Out of date</Badge>}<Citation source={row} /><Details value={row} /></div></article>)}</AsyncView>
+    <Modal open={open} onOpenChange={(next) => { setOpen(next); if (next) setIdempotencyKey(crypto.randomUUID()); }} trigger={<button>Generate briefing…</button>} title="Generate briefing">
+      <CommandForm
+        operation="analysis.generate"
+        fixed={{ task: 'briefings', project_id: projectId, meeting_id: meetingId, idempotency_key: idempotencyKey }}
+        mapPayload={(payload) => { if (!payload.meeting_id) throw new Error('Choose a meeting.'); return payload; }}
+        fields={[
+          { name: 'kind', label: 'Briefing', type: 'select', value: 'pre', options: [{ value: 'pre', label: 'Before: recent related meetings' }, { value: 'post', label: 'After: what changed' }] },
+          { name: 'human_agenda', label: 'Agenda', type: 'textarea' },
+        ]}
+        submit="Generate"
+        onSuccess={() => { setOpen(false); setIdempotencyKey(crypto.randomUUID()); }}
+      >
+        <MeetingPicker title="Meeting" projectId={projectId} values={meetingId ? [meetingId] : []} onChange={(values) => setMeetingId(values[0] ?? '')} />
+      </CommandForm>
+    </Modal>
+    <AsyncView query={briefings}>{(data) => items(data).length === 0 ? <Empty title="No briefings yet" /> : items(data).map((row) => <BriefingItem key={id(row)} row={row} />)}</AsyncView>
+  </Panel>;
 }
 
 function Digests({ projectId }: { projectId: string }) {
@@ -76,6 +117,7 @@ function Digests({ projectId }: { projectId: string }) {
   const history = useResource('digest.history', { project_id: projectId });
   const destinations = useResource('delivery.list');
   const [preview, setPreview] = useState<RecordData | null>(null);
+  const [manualRunKey, setManualRunKey] = useState(() => crypto.randomUUID());
   const eligible = items(destinations.data).filter((row) => row.project_id === projectId && !row.meeting_id);
   return <>
     <Panel title="Schedule">
@@ -85,13 +127,13 @@ function Digests({ projectId }: { projectId: string }) {
         { name: 'time', label: 'Local time', type: 'time', value: row.time ?? row.local_time ?? '16:00' },
         { name: 'timezone', label: 'Timezone', value: row.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, required: true },
       ]} submit="Save" />; }}</AsyncView>
-      <Toolbar><CommandButton operation="digest.preview" payload={{ project_id: projectId }} onSuccess={(data) => setPreview(item(data))}>Preview</CommandButton><CommandButton operation="digest.run" payload={{ project_id: projectId, manual: true, idempotency_key: crypto.randomUUID() }}>Generate now</CommandButton></Toolbar>
+      <Toolbar><CommandButton operation="digest.preview" payload={{ project_id: projectId }} onSuccess={(data) => setPreview(item(data))}>Preview</CommandButton><CommandButton operation="digest.run" payload={{ project_id: projectId, manual: true, idempotency_key: manualRunKey }} onSuccess={() => setManualRunKey(crypto.randomUUID())}>Generate now</CommandButton></Toolbar>
       {preview && <><CitedResult result={preview} /><Details value={preview} /></>}
       <Details value={{ items: eligible }} />
     </Panel>
     <TabSet label="Digest lists" tabs={[
       { label: 'Inbox', content: <Panel><AsyncView query={inbox}>{(data) => items(data).length === 0 ? <Empty title="No digests yet" /> : items(data).map((row) => <article className={styles.actionRow} key={id(row)}><div><Badge>{row.read ? 'Read' : 'Unread'}</Badge><CitedResult result={object(row.run)} /><Details value={row.run} /></div><CommandButton operation="digest.inbox" payload={{ project_id: projectId, id: id(row), expected_revision: revision(row), read: !row.read }}>Mark {row.read ? 'unread' : 'read'}</CommandButton></article>)}</AsyncView></Panel> },
-      { label: 'Run history', content: <Panel><AsyncView query={history}>{(data) => items(data).map((row) => <article key={id(row)} className={styles.actionRow}><div><strong>{date(row.period_end)}</strong><Badge tone={row.stale ? 'warning' : 'neutral'}>{row.stale ? 'Out of date' : text(row.state ?? row.status)}</Badge><CitedResult result={row} /><Details value={row} /><DigestRunActions run={row} destinations={eligible} /></div></article>)}</AsyncView></Panel> },
+      { label: 'Run history', content: <Panel><AsyncView query={history}>{(data) => items(data).length === 0 ? <Empty title="No digest runs yet" /> : items(data).map((row) => <article key={id(row)} className={styles.actionRow}><div><strong>{date(row.period_end)}</strong><Badge tone={row.stale ? 'warning' : 'neutral'}>{row.stale ? 'Out of date' : text(row.state ?? row.status)}</Badge><CitedResult result={row} /><Details value={row} /><DigestRunActions run={row} destinations={eligible} /></div></article>)}</AsyncView></Panel> },
     ]} />
   </>;
 }

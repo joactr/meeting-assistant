@@ -57,3 +57,19 @@ export function useMeetingMedia(meetingId: string, enabled = true) {
     staleTime: 10_000,
   });
 }
+
+export function useMeetingGaps(meetingId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['engine', 'entity.list', { collection: 'timeline_gaps', filters: { meeting_id: meetingId } }],
+    queryFn: async (): Promise<RecordData> => {
+      const gaps: RecordData[] = [];
+      for (let offset = 0; ; offset += 200) {
+        const page = items(await request('entity.list', { collection: 'timeline_gaps', filters: { meeting_id: meetingId }, limit: 200, offset }));
+        gaps.push(...page);
+        if (page.length < 200) return { items: gaps };
+      }
+    },
+    enabled: enabled && nativeAvailable(),
+    staleTime: 10_000,
+  });
+}

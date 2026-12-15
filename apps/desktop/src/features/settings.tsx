@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useBlocker } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { nativeAvailable, nativeRequest } from '../lib/bridge';
 import { flushDrafts } from '../lib/drafts';
 import { useNativeResource, useResource } from '../lib/queries';
 import { updatePreferences } from '../lib/preferences';
+import { useInterface } from '../lib/ui-store';
 import { id, item, items, label, object, revision, text, type Json, type Payload, type RecordData } from '../lib/data';
-import { AsyncView, Badge, CommandForm, ConfirmCommand, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar, type Field } from '../components/ui';
+import { AsyncView, Badge, buttonClass, CommandForm, ConfirmCommand, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar, type Field } from '../components/ui';
 import { AudioMeters } from './capture';
 import { CalendarSettings, IntegrationSettings } from './connections';
 import { AiSettings, ModelSettings, TaskRoutingSettings, settingsTabs } from './providers';
@@ -76,7 +78,25 @@ const groups: { id: string; key?: string; title: string; advancedTitle?: string;
 /** Tuning knobs most people never touch; shown under Advanced on the App tab instead of their group. */
 const advanced: Record<string, true> = { 'capture.vad_threshold': true, 'capture.pre_roll_ms': true, 'capture.post_silence_ms': true, 'capture.minimum_true_speech_ms': true, 'capture.maximum_utterance_ms': true, 'recording.byte_cap': true, 'recording.max_import_bytes': true, 'recording.max_import_seconds': true, 'analysis.rolling_summary_seconds': true, 'analysis.checkpoint_seconds': true, 'speakers.match_threshold': true, 'speakers.match_margin': true, 'retrieval.embedding_profile_id': true, 'retrieval.chunk_tokens': true, 'retrieval.overlap_tokens': true, 'jobs.max_concurrent_inference': true, 'jobs.queue_limit': true, 'jobs.worker_startup_seconds': true, 'jobs.pyannote_startup_seconds': true, 'jobs.shutdown_grace_seconds': true };
 
+function tabForDraftKey(key: string): string {
+  if (key.endsWith(':adv') || key === 'window' || key === 'updates') return 'App';
+  if (key === 'capture:std' || key === 'recording:std') return 'Audio';
+  if (key === 'privacy:std') return 'Privacy & data';
+  return 'Meetings';
+}
+
 export function SettingsPage() {
+  const settingsDrafts = useInterface((state) => state.settingsDrafts);
+  const clearAllSettingsDrafts = useInterface((state) => state.clearAllSettingsDrafts);
+  const dirtyTabs = new Set(Object.keys(settingsDrafts).map(tabForDraftKey));
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) => {
+      if (current.pathname === next.pathname) return false;
+      return Object.keys(useInterface.getState().settingsDrafts).length > 0;
+    },
+    withResolver: true,
+    enableBeforeUnload: () => Object.keys(useInterface.getState().settingsDrafts).length > 0,
+  });
   const panels: Record<string, ReactNode> = {
     'Transcription & AI': <><AiSettings /><details className={styles.advanced}><summary>Models and providers</summary><ModelSettings /><TaskRoutingSettings /></details></>,
     'Audio': <><AudioSettings /><SettingsGroup groupId="capture" /><SettingsGroup groupId="recording" /></>,
@@ -85,7 +105,17 @@ export function SettingsPage() {
     'Privacy & data': <><SettingsGroup groupId="privacy" /><PrivacySettings /></>,
     'App': <><WindowSettings /><UpdatesSettings /><details className={styles.advanced}><summary>Advanced</summary>{groups.map((group) => <SettingsGroup key={group.id} groupId={group.id} advancedOnly />)}</details><About /></>,
   };
-  return <><PageHeader title="Settings" /><TabSet label="Settings sections" tabs={settingsTabs.map((label) => ({ label, content: panels[label] }))} /></>;
+  return <>
+    <PageHeader title="Settings" />
+    <TabSet label="Settings sections" tabs={settingsTabs.map((tabLabel) => ({ label: tabLabel, badge: dirtyTabs.has(tabLabel) ? <> <Badge tone="warning">Unsaved changes</Badge></> : undefined, content: panels[tabLabel] }))} />
+    {blocker.status === 'blocked' && <Modal open onOpenChange={(open) => { if (!open) blocker.reset?.(); }} title="Unsaved changes">
+      <Notice>You have unsaved settings changes. Leave without saving?</Notice>
+      <Toolbar>
+        <button type="button" className={buttonClass.primary} onClick={() => blocker.reset?.()}>Stay</button>
+        <button type="button" className={buttonClass.danger} onClick={() => { clearAllSettingsDrafts(); blocker.proceed?.(); }}>Discard and leave</button>
+      </Toolbar>
+    </Modal>}
+  </>;
 }
 
 const credits = [
@@ -123,7 +153,8 @@ function SettingsGroup({ groupId, advancedOnly = false }: { groupId: string; adv
     if (field.name === 'embedding_profile_id') return { ...field, value, options: [{ value: '', label: 'None' }, ...embeddingProfiles.map((profile) => ({ value: id(profile), label: label(profile) })), ...(text(value) && !embeddingProfiles.some((profile) => id(profile) === text(value)) ? [{ value: text(value), label: text(value) }] : [])] };
     return { ...field, value };
   };
-  return <Panel title={advancedOnly ? group.advancedTitle ?? group.title : group.title}><AsyncView query={query}>{(data) => { const saved = item(data); const settings = object(saved.nonsecret_settings ?? saved.settings); const values = object(settings[group.key ?? groupId]); const retention = settings.retention_days === null ? 'forever' : String(settings.retention_days ?? 7); const initial = (field: Field): Json => groupId === 'recording' && field.name === 'retain_days' ? retention : values[field.name] ?? field.value ?? null; return <>{group.notice && !advancedOnly && <Notice>{group.notice}</Notice>}<CommandForm key={`${groupId}:${JSON.stringify([values, retention])}`} operation="settings.save" fixed={{ expected_revision: revision(saved) }} fields={fields.map((field) => shown(field, initial(field)))} mapPayload={(payload) => { const { expected_revision, ...changes } = payload; for (const field of fields) { const scale = units[`${groupId}.${field.name}`]; const value = changes[field.name]; if (scale && typeof value === 'number') changes[field.name] = Math.round(value * scale); } const { retain_days, ...merged } = { ...values, ...changes }; /* The engine reads retention as a top-level setting, not inside the recording group. */ const extra: RecordData = groupId === 'recording' && 'retain_days' in changes ? { retention_days: retain_days === 'forever' ? null : Number(retain_days) } : {}; return { expected_revision: expected_revision ?? 1, settings: { [group.key ?? groupId]: merged, ...extra } }; }} submit="Save" /></>; }}</AsyncView></Panel>;
+  const draftKey = `${groupId}:${advancedOnly ? 'adv' : 'std'}`;
+  return <Panel title={advancedOnly ? group.advancedTitle ?? group.title : group.title}><AsyncView query={query}>{(data) => { const saved = item(data); const settings = object(saved.nonsecret_settings ?? saved.settings); const values = object(settings[group.key ?? groupId]); const retention = settings.retention_days === null ? 'forever' : String(settings.retention_days ?? 7); const initial = (field: Field): Json => groupId === 'recording' && field.name === 'retain_days' ? retention : values[field.name] ?? field.value ?? null; const groupSync = JSON.stringify(groupId === 'recording' ? [values, retention] : values); return <>{group.notice && !advancedOnly && <Notice>{group.notice}</Notice>}<CommandForm key={draftKey} draftKey={draftKey} syncKey={groupSync} operation="settings.save" fixed={{ expected_revision: revision(saved) }} fields={fields.map((field) => shown(field, initial(field)))} mapPayload={(payload) => { const { expected_revision, ...changes } = payload; for (const field of fields) { const scale = units[`${groupId}.${field.name}`]; const value = changes[field.name]; if (scale && typeof value === 'number') changes[field.name] = Math.round(value * scale); } const { retain_days, ...merged } = { ...values, ...changes }; /* The engine reads retention as a top-level setting, not inside the recording group. */ const extra: RecordData = groupId === 'recording' && 'retain_days' in changes ? { retention_days: retain_days === 'forever' ? null : Number(retain_days) } : {}; return { expected_revision: expected_revision ?? 1, settings: { [group.key ?? groupId]: merged, ...extra } }; }} submit="Save" /></>; }}</AsyncView></Panel>;
 }
 
 function AudioSettings() {
@@ -174,29 +205,52 @@ export function WindowSettings() {
 }
 
 function NativePreferences({ saved }: { saved: RecordData }) {
-  const [values, setValues] = useState<Payload>({ theme: saved.theme ?? 'system', tray_enabled: saved.tray_enabled ?? false, always_on_top: saved.always_on_top ?? false });
+  const savedDefaults = (): Payload => ({ theme: saved.theme ?? 'system', tray_enabled: saved.tray_enabled ?? false, always_on_top: saved.always_on_top ?? false });
+  const initialDraft = useRef(useInterface.getState().settingsDrafts.window);
+  const [values, setValues] = useState<Payload>(() => initialDraft.current ? { ...savedDefaults(), ...initialDraft.current.values } : savedDefaults());
+  const [dirty, setDirty] = useState(() => Boolean(initialDraft.current));
   const client = useQueryClient();
-  const save = useMutation({ mutationFn: () => updatePreferences(values), onSuccess: async () => { document.documentElement.dataset.theme = text(values.theme); await client.invalidateQueries({ queryKey: ['native'] }); } });
+  const save = useMutation({ mutationFn: () => updatePreferences(values), onSuccess: async () => { setDirty(false); useInterface.getState().clearSettingsDraft('window'); document.documentElement.dataset.theme = text(values.theme); await client.invalidateQueries({ queryKey: ['native'] }); } });
   const theme = useMutation({ mutationFn: (value: string) => updatePreferences({ theme: value }), onSuccess: () => client.invalidateQueries({ queryKey: ['native'] }) });
-  const change = (name: string, value: Json) => { setValues((current) => ({ ...current, [name]: value })); if (name === 'theme') { document.documentElement.dataset.theme = text(value); if (nativeAvailable()) theme.mutate(text(value)); } };
-  return <form className={styles.settingsForm} onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>{[{ name: 'theme', label: 'Theme', type: 'select' as const, options: [{ value: 'system', label: 'Match Windows' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] }, { name: 'always_on_top', label: 'Always on top', type: 'checkbox' as const }, { name: 'tray_enabled', label: 'Tray icon', type: 'checkbox' as const }].map((field) => <FieldInput key={field.name} field={field} value={values[field.name] ?? false} onChange={(value) => change(field.name, value)} />)}<button disabled={save.isPending || !nativeAvailable()} type="submit">Save</button>{(save.error || theme.error) && <ErrorNotice error={save.error ?? theme.error} />}{save.isSuccess && <Notice>Saved.</Notice>}</form>;
+  const change = (name: string, value: Json) => {
+    const next = { ...values, [name]: value };
+    setValues(next);
+    if (name === 'theme') {
+      document.documentElement.dataset.theme = text(value);
+      if (nativeAvailable()) theme.mutate(text(value));
+      if (dirty) useInterface.getState().setSettingsDraft('window', { values: next });
+    } else {
+      setDirty(true);
+      useInterface.getState().setSettingsDraft('window', { values: next });
+    }
+  };
+  return <form className={styles.settingsForm} onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>{dirty && <Badge tone="warning">Unsaved changes</Badge>}{[{ name: 'theme', label: 'Theme', type: 'select' as const, options: [{ value: 'system', label: 'Match Windows' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] }, { name: 'always_on_top', label: 'Always on top', type: 'checkbox' as const }, { name: 'tray_enabled', label: 'Tray icon', type: 'checkbox' as const }].map((field) => <FieldInput key={field.name} field={field} value={values[field.name] ?? false} onChange={(value) => change(field.name, value)} />)}<button disabled={save.isPending || !nativeAvailable()} type="submit">Save</button>{(save.error || theme.error) && <ErrorNotice error={save.error ?? theme.error} />}{save.isSuccess && <Notice>Saved.</Notice>}</form>;
 }
 
 export function UpdatesSettings() {
   const preferences = useNativeResource('native_preferences_get');
+  const initialDraft = useRef(useInterface.getState().settingsDrafts.updates);
   const [status, setStatus] = useState<RecordData | null>(null);
-  const [consent, setConsent] = useState(false);
-  const [privacy, setPrivacy] = useState(false);
-  const [channel, setChannel] = useState('stable');
+  const [consent, setConsent] = useState(() => initialDraft.current ? initialDraft.current.values.consent === true : false);
+  const [privacy, setPrivacy] = useState(() => initialDraft.current ? initialDraft.current.values.privacy === true : false);
+  const [channel, setChannel] = useState(() => initialDraft.current ? text(initialDraft.current.values.channel, 'stable') : 'stable');
+  const [dirty, setDirty] = useState(() => Boolean(initialDraft.current));
   const settings = object(preferences.data?.preferences ?? preferences.data);
-  const seeded = useRef(false);
+  const seeded = useRef(Boolean(initialDraft.current));
   useEffect(() => { if (seeded.current || !preferences.data) return; seeded.current = true; const updates = object(settings.updates); setConsent(updates.consent === true); setPrivacy(updates.privacy_mode === true); setChannel(text(updates.channel, 'stable')); }, [preferences.data]);
+  const persistDraft = (nextConsent: boolean, nextPrivacy: boolean, nextChannel: string) => {
+    setDirty(true);
+    useInterface.getState().setSettingsDraft('updates', { values: { consent: nextConsent, privacy: nextPrivacy, channel: nextChannel } });
+  };
   const update = useMutation({ mutationFn: async (operation: 'check' | 'install' | 'save') => {
     if (operation === 'save') return updatePreferences({ updates: { consent, channel, privacy_mode: privacy } });
     await flushDrafts();
     return nativeRequest(operation === 'check' ? 'update_check' : 'update_install');
-  }, onSuccess: (result, operation) => { if (operation !== 'save') setStatus(result); } });
-  return <Panel title="Updates"><label className={styles.check}><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />Check for updates automatically</label><label className={styles.check}><input type="checkbox" checked={privacy} onChange={(event) => setPrivacy(event.target.checked)} />Privacy mode (no update requests)</label><Toolbar><button disabled={!nativeAvailable() || update.isPending} onClick={() => update.mutate('save')}>Save</button><button disabled={!nativeAvailable() || !consent || privacy || update.isPending} onClick={() => update.mutate('check')}>Check now</button><Modal trigger={<button disabled={!status || update.isPending} title={status ? undefined : 'Check for updates first'}>Install…</button>} title="Install update?"><Details title="Details" value={status} /><button disabled={!nativeAvailable() || update.isPending} onClick={() => update.mutate('install')}>Install update</button><PrepareExit cancelOnly /></Modal><PrepareExit /></Toolbar>{update.error && <ErrorNotice error={update.error} />}{status && <Details title="Details" value={status} />}<Diagnostics /></Panel>;
+  }, onSuccess: (result, operation) => {
+    if (operation === 'save') { setDirty(false); useInterface.getState().clearSettingsDraft('updates'); }
+    else setStatus(result);
+  } });
+  return <Panel title="Updates">{dirty && <Badge tone="warning">Unsaved changes</Badge>}<label className={styles.check}><input type="checkbox" checked={consent} onChange={(event) => { const next = event.target.checked; setConsent(next); persistDraft(next, privacy, channel); }} />Check for updates automatically</label><label className={styles.check}><input type="checkbox" checked={privacy} onChange={(event) => { const next = event.target.checked; setPrivacy(next); persistDraft(consent, next, channel); }} />Privacy mode (no update requests)</label><Toolbar><button disabled={!nativeAvailable() || update.isPending} onClick={() => update.mutate('save')}>Save</button><button disabled={!nativeAvailable() || !consent || privacy || update.isPending} onClick={() => update.mutate('check')}>Check now</button><Modal trigger={<button disabled={!status || update.isPending} title={status ? undefined : 'Check for updates first'}>Install…</button>} title="Install update?"><Details title="Details" value={status} /><button disabled={!nativeAvailable() || update.isPending} onClick={() => update.mutate('install')}>Install update</button><PrepareExit cancelOnly /></Modal><PrepareExit /></Toolbar>{update.error && <ErrorNotice error={update.error} />}{status && <Details title="Details" value={status} />}<Diagnostics /></Panel>;
 }
 
 function Diagnostics() {

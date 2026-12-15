@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { nativeAvailable, nativeRequest } from '../lib/bridge';
-import { useMeetingMedia, useResource } from '../lib/queries';
+import { useMeetingMedia, useNativeResource, useResource } from '../lib/queries';
+import { hydratePlaybackPreferences, setPlaybackPreferences, usePlaybackPreferences } from '../lib/preferences';
+import { useInterface } from '../lib/ui-store';
 import { clock, id, items, label, number, object, revision, text, type RecordData } from '../lib/data';
 import { AsyncView, Badge, CommandForm, ConfirmCommand, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, Panel, Toolbar } from '../components/ui';
 import { channel } from './capture';
@@ -10,31 +12,49 @@ import styles from './workspace.module.css';
 export function ReplayPanel({ meetingId, recording }: { meetingId: string; recording: boolean }) {
   const media = useMeetingMedia(meetingId);
   const captureSources = useResource('entity.list', { collection: 'capture_sources', filters: { meeting_id: meetingId } });
-  const [mediaId, setMediaId] = useState('');
-  const [speed, setSpeed] = useState(1);
-  const [muted, setMuted] = useState<string[]>([]);
+  const playbackMedia = useInterface((state) => state.playbackMedia);
+  const setPlaybackMedia = useInterface((state) => state.setPlaybackMedia);
+  const mediaId = playbackMedia?.meetingId === meetingId ? playbackMedia.mediaId : '';
+  const setMediaId = (next: string): void => setPlaybackMedia(next ? { meetingId, mediaId: next } : null);
+  const { speed, mutedSources: muted } = usePlaybackPreferences();
+  const nativePreferences = useNativeResource('native_preferences_get');
+  useEffect(() => {
+    if (nativePreferences.data) {
+      hydratePlaybackPreferences(object(nativePreferences.data.preferences ?? nativePreferences.data));
+    }
+  }, [nativePreferences.data]);
   const [focused, setFocused] = useState(false);
   const client = useQueryClient();
-  const player = useQuery({ queryKey: ['native', 'playback', meetingId], queryFn: () => nativeRequest('media_playback', { request: { operation: 'state' } }), enabled: nativeAvailable() && !!mediaId, refetchInterval: focused ? 750 : 2500, retry: false });
-  const control = useMutation({ mutationFn: (operation: RecordData) => nativeRequest('media_playback', { request: { media_id: mediaId, ...operation } }), onSuccess: (result) => client.setQueryData(['native', 'playback', meetingId], result) });
+  const cached = object(client.getQueryData(['native', 'playback', meetingId]));
+  const player = useQuery({ queryKey: ['native', 'playback', meetingId], queryFn: () => nativeRequest('media_playback', { request: { operation: 'state' } }), enabled: nativeAvailable() && (Boolean(mediaId) || cached.playing === true), refetchInterval: focused ? 750 : 2500, retry: false });
+  const control = useMutation({ mutationFn: (operation: RecordData) => nativeRequest('media_playback', { request: { ...(mediaId ? { media_id: mediaId } : {}), ...operation } }), onSuccess: (result) => client.setQueryData(['native', 'playback', meetingId], result) });
   useEffect(() => { if (recording && nativeAvailable()) control.mutate({ operation: 'pause' }); }, [recording]);
-  useEffect(() => () => { if (nativeAvailable()) void nativeRequest('media_playback', { request: { operation: 'close' } }).catch(() => undefined); }, [meetingId]);
+  useEffect(() => () => {
+    if (useInterface.getState().playbackMedia?.meetingId === meetingId) setPlaybackMedia(null);
+    if (nativeAvailable()) void nativeRequest('media_playback', { request: { operation: 'close' } }).catch(() => undefined);
+  }, [meetingId, setPlaybackMedia]);
   const state = object(player.data);
+  const playing = state.playing === true;
   const segments: RecordData[] = items(media.data).map((row) => ({ ...row, end_ms: number(row.start_ms) + number(row.duration_ms), source_kind: text(items(captureSources.data).find((source) => id(source) === row.source_id)?.source_kind, text(row.source_id, 'file')) }));
   const playable = segments.filter((row) => row.state === 'committed');
   const chosen = playable.find((row) => id(row) === mediaId);
   const timelineEnd = playable.reduce((end, segment) => Math.max(end, number(segment.end_ms)), 0);
-  const toggle = (): void => control.mutate({ operation: state.playing ? 'pause' : 'play', position_ms: number(state.position_ms, number(chosen?.start_ms)), speed });
+  const canToggle = !recording && !control.isPending && (Boolean(mediaId) || playing);
+  const toggle = (): void => control.mutate(
+    playing
+      ? { operation: 'pause' }
+      : { operation: 'play', position_ms: number(state.position_ms, number(chosen?.start_ms)), speed, muted_sources: muted },
+  );
   return <Panel title="Retained audio" actions={recording ? <Badge>Paused while recording</Badge> : null}>
-    <AsyncView query={media}>{() => playable.length === 0 ? <Empty title="Audio unavailable" /> : <div role="region" aria-label="Native audio player" className={styles.player} tabIndex={0} onFocus={() => setFocused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }} onKeyDown={(event) => { if (event.key === ' ' && !['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) { event.preventDefault(); if (mediaId && !recording) toggle(); } }}>
+    <AsyncView query={media}>{() => playable.length === 0 ? <Empty title="Audio unavailable" /> : <div role="region" aria-label="Native audio player" className={styles.player} tabIndex={0} onFocus={() => setFocused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }} onKeyDown={(event) => { if (event.key === ' ' && !['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes((event.target as HTMLElement).tagName)) { event.preventDefault(); if (canToggle) toggle(); } }}>
       <FieldInput field={{ name: 'media', label: 'Track', type: 'select', options: [{ value: '', label: 'Choose track' }, ...playable.map((row) => ({ value: id(row), label: `${channel(row.source_kind)}, ${clock(row.start_ms)} to ${clock(row.end_ms)}` }))] }} value={mediaId} onChange={(value) => { setMediaId(text(value)); control.reset(); }} />
       <Toolbar>
-        <button disabled={!mediaId || recording || control.isPending} onClick={toggle}>{state.playing ? 'Pause' : 'Play'}</button>
-        <label>Speed<select value={speed} disabled={!mediaId || recording} onChange={(event) => { const value = Number(event.target.value); setSpeed(value); control.mutate({ operation: 'speed', speed: value }); }}>{[.75, 1, 1.25, 1.5, 2].map((value) => <option key={value} value={value}>{value}×</option>)}</select></label>
+        <button disabled={!canToggle} onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>
+        <label>Speed<select value={speed} disabled={(!mediaId && !playing) || recording} onChange={(event) => { const value = Number(event.target.value); setPlaybackPreferences({ speed: value }); control.mutate({ operation: 'speed', speed: value }); }}>{[.75, 1, 1.25, 1.5, 2].map((value) => <option key={value} value={value}>{value}×</option>)}</select></label>
         <span>{clock(state.position_ms)} / {clock(timelineEnd)}</span>
       </Toolbar>
-      <label>Seek<input type="range" aria-label="Replay position" min={0} max={Math.max(timelineEnd, 1)} value={number(state.position_ms)} disabled={!mediaId || recording} onChange={(event) => control.mutate({ operation: 'seek', position_ms: Number(event.target.value) })} /></label>
-      <Toolbar>{['mic', 'system'].map((source) => <label className={styles.check} key={source}><input type="checkbox" checked={!muted.includes(source)} disabled={!mediaId || recording} onChange={(event) => { const next = event.target.checked ? muted.filter((entry) => entry !== source) : [...muted, source]; setMuted(next); control.mutate({ operation: 'sources', muted_sources: next }); }} />{channel(source)} audible</label>)}</Toolbar>
+      <label>Seek<input type="range" aria-label="Replay position" min={0} max={Math.max(timelineEnd, 1)} value={number(state.position_ms)} disabled={(!mediaId && !playing) || recording} onChange={(event) => control.mutate({ operation: 'seek', position_ms: Number(event.target.value) })} /></label>
+      <Toolbar>{['mic', 'system'].map((source) => <label className={styles.check} key={source}><input type="checkbox" checked={!muted.includes(source)} disabled={(!mediaId && !playing) || recording} onChange={(event) => { const next = event.target.checked ? muted.filter((entry) => entry !== source) : [...muted, source]; setPlaybackPreferences({ mutedSources: next }); control.mutate({ operation: 'sources', muted_sources: next }); }} />{channel(source)} audible</label>)}</Toolbar>
       {chosen && <Details value={chosen} />}
     </div>}</AsyncView>
     {(control.error || player.error) && <ErrorNotice error={control.error ?? player.error} />}

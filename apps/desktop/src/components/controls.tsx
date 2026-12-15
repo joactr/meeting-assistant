@@ -84,7 +84,7 @@ export function MeetingPicker({ title, values, onChange, multiple = false, proje
   return <div className={styles.picker}>
     <label htmlFor={inputId}>{title}</label>
     <div className={styles.pickerBox}>
-      {multiple && values.map((value) => <span key={value} className={styles.chip}>{label(byId.get(value) ?? { id: value })}<button type="button" aria-label={`Remove ${label(byId.get(value) ?? { id: value })}`} onClick={() => onChange(values.filter((entry) => entry !== value))}><X size={12} aria-hidden="true" /></button></span>)}
+      {multiple && values.map((value) => { const entry = byId.get(value); const chipLabel = entry ? label(entry) : 'Selected meeting'; return <span key={value} className={styles.chip}>{chipLabel}<button type="button" aria-label={`Remove ${chipLabel}`} onClick={() => onChange(values.filter((current) => current !== value))}><X size={12} aria-hidden="true" /></button></span>; })}
       <input
         ref={input} id={inputId} role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={open && choices[active] ? optionId(active) : undefined}
@@ -100,6 +100,7 @@ export function MeetingPicker({ title, values, onChange, multiple = false, proje
           <strong>{label(row)}</strong><small>{text(row.project_name)}</small>
         </li>)}
     </ul>
+    {meetings.isError && <div role="alert" className={styles.pickerError}><span>Could not load all meetings.</span><button type="button" onClick={meetings.retry}>Retry</button></div>}
   </div>;
 }
 

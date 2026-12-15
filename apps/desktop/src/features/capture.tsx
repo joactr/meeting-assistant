@@ -1,18 +1,63 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { listen } from '@tauri-apps/api/event';
 import { ApplicationError, nativeAvailable, nativeRequest, request } from '../lib/bridge';
 import { flushDrafts } from '../lib/drafts';
+import { updatePreferences } from '../lib/preferences';
 import { useMeetingMedia, useNativeResource, useResource } from '../lib/queries';
 import { array, clock, id, item, items, label, number, object, revision, text, type RecordData } from '../lib/data';
 import { useCursorResource } from '../lib/paged-query';
 import { ActionMenu } from '../components/controls';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, Details, EditResource, Empty, ErrorNotice, Modal, Notice, Panel, Toolbar, useOpenState } from '../components/ui';
-import { SetupLink } from './providers';
+import { destinationOf, PROVIDERS, settingsTabs, SetupLink } from './providers';
 import { useInterface } from '../lib/ui-store';
 import { LANGUAGES } from './library';
 import styles from './workspace.module.css';
 
+const LOCAL_ASR_ADAPTERS: Record<string, true> = { 'faster-whisper': true, 'sherpa-parakeet': true, 'fermion-phonon': true, 'cohere-transcribe': true, ollama: true };
+const REMOTE_ASR_LABELS: Record<string, string> = { deepgram: 'Deepgram', assemblyai: 'AssemblyAI', 'azure-speech': 'Azure Speech', openai: 'OpenAI' };
+
+function isLocalDestination(endpoint: string): boolean {
+  const value = endpoint.trim();
+  if (!value || value.startsWith('local://')) return true;
+  try {
+    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `http://${value}`).hostname.toLowerCase();
+    return host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+function resolveAsrDestination(asr: RecordData, profiles: RecordData[], connections: RecordData[]): { local: boolean; label: string } | null {
+  const adapter = text(asr.adapter);
+  const profileId = text(asr.profile_id);
+  if (!adapter && !profileId) return null;
+  const profile = profiles.find((row) => id(row) === profileId);
+  const connection = connections.find((row) => id(row) === text(profile?.connection_id));
+  if (connection) {
+    const declared = text(connection.declared_execution);
+    const endpoint = destinationOf(connection);
+    if (declared === 'local' || isLocalDestination(endpoint)) return { local: true, label: 'Local' };
+    return { local: false, label: endpoint ? `Remote (${endpoint})` : `Remote (${PROVIDERS[adapter] ?? REMOTE_ASR_LABELS[adapter] ?? adapter})` };
+  }
+  if (LOCAL_ASR_ADAPTERS[adapter]) return { local: true, label: 'Local' };
+  return { local: false, label: `Remote (${PROVIDERS[adapter] ?? REMOTE_ASR_LABELS[adapter] ?? adapter})` };
+}
+
+/** Opens Settings on the Audio tab. */
+export function AudioSettingsLink({ children = 'Audio settings' }: { children?: ReactNode }) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const open = useMutation({
+    mutationFn: async () => {
+      if (nativeAvailable()) await updatePreferences({ selected_tabs: { [settingsTabs.join('|')]: 'Audio' } });
+      await client.invalidateQueries({ queryKey: ['native'] });
+      await navigate({ to: '/settings' });
+    },
+  });
+  return <button type="button" disabled={open.isPending} onClick={() => open.mutate()}>{children}</button>;
+}
 /** The capture channel as people know it, not the engine's `mic` / `system`. */
 export const channel = (kind: unknown): string => kind === 'mic' ? 'Microphone' : kind === 'system' ? 'Computer audio' : text(kind);
 
@@ -55,16 +100,28 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
   });
   const omittedTerms = vocabulary.data?.omitted;
   const omitted = Array.isArray(omittedTerms) ? omittedTerms.map((term) => typeof term === 'string' ? term : label(object(term))) : [];
+  const setupFailed = draft && (devices.isError || settings.isError);
   const ready = devices.isSuccess && settings.isSuccess && (vocabulary.isSuccess || vocabulary.isError) && missing.length === 0;
   const autoStart = useInterface((s) => s.autoStart);
   const setAutoStart = useInterface((s) => s.setAutoStart);
   const begin = (): void => { if (omitted.length > 0) setStartOpen(true); else command.mutate('start'); };
+  const canStop = state === 'recording' || state === 'paused' || state === 'interrupted' || state === 'attention_required';
+  useEffect(() => {
+    if (!canStop) return;
+    const onStopRequest = (): void => setStopOpen(true);
+    window.addEventListener('meeting-stop-request', onStopRequest);
+    return () => window.removeEventListener('meeting-stop-request', onStopRequest);
+  }, [canStop]);
   useEffect(() => {
     if (autoStart !== id(meeting) || !draft) return;
-    // Missing devices: stop waiting and let the notice below explain.
-    if (devices.isSuccess && missing.length > 0) { setAutoStart(null); return; }
+    // Missing devices or failed setup queries: stop waiting and let the notice below explain.
+    if ((devices.isSuccess && missing.length > 0) || devices.isError || settings.isError) { setAutoStart(null); return; }
     if (ready) { setAutoStart(null); begin(); }
-  }, [autoStart, ready, draft, devices.isSuccess, missing.length]);
+  }, [autoStart, ready, draft, devices.isSuccess, devices.isError, settings.isError, missing.length]);
+  const retryDevices = (): void => {
+    void devices.refetch();
+    if (settings.isError) void settings.refetch();
+  };
   const failure = command.error ? <ErrorNotice error={command.error}>{command.error instanceof ApplicationError && command.error.code === 'asr_unavailable' && <SetupLink />}</ErrorNotice> : null;
   return <>
     {/* Only states that can act get a control: processing, stopping, starting and complete show none. */}
@@ -75,7 +132,8 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
       {(state === 'recording' || state === 'paused') && <button data-testid="stop-meeting" className={buttonClass.primary} disabled={command.isPending} onClick={() => setStopOpen(true)}>Stop meeting</button>}
       {(state === 'interrupted' || state === 'attention_required') && <button data-testid="stop-meeting" className={buttonClass.primary} disabled={command.isPending} onClick={() => command.mutate('stop')}>{state === 'interrupted' ? 'Finish and process' : 'Stop and process'}</button>}
     </Toolbar>
-    {draft && devices.isSuccess && missing.length > 0 && <Notice danger>No {missing.join(' or ')} found. Connect one or choose it in Settings.</Notice>}
+    {setupFailed && <ErrorNotice error={devices.isError ? devices.error : settings.error}><Toolbar><button type="button" onClick={retryDevices}>Retry devices</button><AudioSettingsLink /></Toolbar></ErrorNotice>}
+    {draft && !setupFailed && devices.isSuccess && missing.length > 0 && <Notice danger>No {missing.join(' or ')} found. Connect one or choose it in Settings.<Toolbar><AudioSettingsLink /></Toolbar></Notice>}
     {draft && vocabulary.isError && <ErrorNotice error={vocabulary.error} />}
     {failure}
     <Modal open={startOpen} onOpenChange={setStartOpen} title="Ready to capture?">
@@ -85,6 +143,83 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
     <Modal open={stopOpen} onOpenChange={setStopOpen} title="Stop this meeting?"><Toolbar><button className={buttonClass.primary} disabled={command.isPending} onClick={() => command.mutate('stop')}>{command.isPending ? 'Stopping…' : 'Stop'}</button><button onClick={() => setStopOpen(false)}>Keep going</button></Toolbar>
     {command.error && <ErrorNotice error={command.error} />}</Modal>
   </>;
+}
+
+/** Pre-start readiness strip: audio sources with live level test, transcription status, local/remote destination, audio retention, and active model download progress. */
+export function CaptureReadiness({ meeting }: { meeting: RecordData }) {
+  const devices = useNativeResource('audio_devices');
+  const settings = useResource('settings.get');
+  const setup = useResource('setup.status');
+  const catalog = useResource('catalog.list', {}, true, (data) => items(data).some((entry) => ['downloading', 'extracting'].includes(text(object(entry.download).state))));
+  const profiles = useResource('entity.list', { collection: 'model_profiles' });
+  const connections = useResource('entity.list', { collection: 'provider_connections' });
+  const [testing, setTesting] = useState(false);
+  const testingRef = useRef(false);
+  testingRef.current = testing;
+  const config = object(meeting.config_snapshot);
+  const sourceMode = text(config.source, 'both');
+  const stored = item(settings.data);
+  const saved = object(stored.nonsecret_settings ?? stored.settings);
+  const recordAudio = object(saved.recording).enabled === true;
+  const deviceRows = items(devices.data).length ? items(devices.data) : array(devices.data?.devices);
+  const pickDevice = (kind: string, key: unknown): RecordData | undefined => deviceRows.find((row) => row.kind === kind && key && row.key === key) ?? deviceRows.find((row) => row.kind === kind && row.is_default);
+  const micDevice = sourceMode !== 'system' ? pickDevice('mic', object(saved.capture).microphone_device_key) : undefined;
+  const systemDevice = sourceMode !== 'mic' ? pickDevice('system', object(saved.capture).system_device_key) : undefined;
+  const testDeviceKey = text(micDevice?.key) || text(systemDevice?.key);
+  const startTest = useMutation({
+    mutationFn: () => nativeRequest('audio_test_start', { deviceKey: testDeviceKey }),
+    onSuccess: () => setTesting(true),
+  });
+  const stopTest = useMutation({
+    mutationFn: () => nativeRequest('audio_test_stop'),
+    onSuccess: () => setTesting(false),
+  });
+  useEffect(() => () => {
+    if (testingRef.current && nativeAvailable()) void nativeRequest('audio_test_stop').catch(() => undefined);
+  }, []);
+  const asr = object(setup.data?.asr);
+  const asrReady = setup.data?.asr_ready === true;
+  const asrMissing = setup.data?.asr_ready === false;
+  const destination = resolveAsrDestination(asr, items(profiles.data), items(connections.data));
+  const activeDownload = items(catalog.data).find((entry) => ['downloading', 'extracting'].includes(text(object(entry.download).state)));
+  const download = object(activeDownload?.download);
+  const downloadDone = number(download.done);
+  const downloadTotal = number(download.total);
+  const downloadPercent = downloadTotal > 0 ? Math.round((downloadDone / downloadTotal) * 100) : 0;
+  const sourceSummary = [
+    sourceMode !== 'system' && (micDevice ? text(micDevice.name, 'Microphone') : 'No microphone'),
+    sourceMode !== 'mic' && (systemDevice ? text(systemDevice.name, 'Computer audio') : 'No computer audio'),
+  ].filter(Boolean).join(', ');
+  return <section className={styles.readiness} aria-label="Capture readiness">
+    <div className={styles.readinessItems}>
+      <div className={styles.readinessItem}>
+        <span className={styles.readinessLabel}>Sources</span>
+        <span>{devices.isError ? 'Unavailable' : devices.isPending ? 'Checking…' : sourceSummary || 'None selected'}</span>
+      </div>
+      <div className={styles.readinessItem}>
+        <span className={styles.readinessLabel}>Transcription</span>
+        {activeDownload ? <span className={styles.readinessProgress}>
+          <span>{label(activeDownload)}</span>
+          <progress value={downloadDone} max={downloadTotal || 1} aria-label={`${label(activeDownload)} download progress`} />
+          <small>{download.state === 'extracting' ? 'Installing…' : downloadTotal > 0 ? `${downloadPercent}%` : 'Downloading…'}</small>
+        </span> : asrReady ? <span><Badge tone="success">Ready</Badge>{text(asr.label) && <> {text(asr.label)}</>}</span> : asrMissing ? <span><Badge tone="warning">Not set up</Badge> <SetupLink /></span> : <span>Checking…</span>}
+      </div>
+      {destination && <div className={styles.readinessItem}>
+        <span className={styles.readinessLabel}>Destination</span>
+        <span><Badge tone={destination.local ? 'neutral' : 'warning'}>{destination.label}</Badge></span>
+      </div>}
+      {settings.isSuccess && <div className={styles.readinessItem}>
+        <span className={styles.readinessLabel}>Audio</span>
+        <span>{recordAudio ? 'Audio saved' : 'Audio not saved'}</span>
+      </div>}
+    </div>
+    <div className={styles.readinessActions}>
+      <button type="button" disabled={!nativeAvailable() || !testDeviceKey || startTest.isPending || stopTest.isPending} onClick={() => (testing ? stopTest.mutate() : startTest.mutate())}>{testing ? 'Stop test' : 'Test level'}</button>
+      <AudioSettingsLink />
+    </div>
+    {testing && <AudioMeters />}
+    {Boolean(startTest.error || stopTest.error) && <ErrorNotice error={startTest.error ?? stopTest.error} />}
+  </section>;
 }
 
 const STATUS: Record<string, string> = {
@@ -101,27 +236,32 @@ const STATUS: Record<string, string> = {
 /** One line under the title: what the meeting is doing now. The clock ticks only while recording. */
 export function MeetingStatus({ meeting }: { meeting: RecordData }) {
   const state = text(meeting.state, 'draft');
-  const setPanel = useInterface((s) => s.setPanel);
   const live = state === 'recording' || state === 'paused';
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (state !== 'recording') return; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, [state]);
   const elapsed = state === 'recording' && meeting.started_at ? now - number(meeting.started_at) : number(meeting.elapsed_ms);
   const sources = useResource('entity.list', { collection: 'capture_sources', filters: { meeting_id: id(meeting) } }, live);
-  const degraded = state === 'complete' && meeting.health === 'degraded';
-  const word = degraded ? 'Some AI results failed' : STATUS[state];
-  const tone = state === 'recording' ? styles.live : state === 'attention_required' || state === 'interrupted' || degraded ? styles.attention : '';
   const media = useMeetingMedia(id(meeting), state === 'interrupted');
+  const degraded = state === 'complete' && meeting.health === 'degraded';
+  // Post-stop processing and degraded-complete states are rendered by MeetingCompletion's closing status bar.
+  if (state === 'processing' || degraded) return null;
+  const word = STATUS[state];
+  const tone = state === 'recording' ? styles.live : state === 'attention_required' || state === 'interrupted' ? styles.attention : '';
   const audioKept = items(media.data).some((row) => row.state === 'committed');
-  const hint: ReactNode = state === 'attention_required' ? 'Processing stopped on a step. Stop and process, or open Minutes for details.' : state === 'interrupted' ? (audioKept ? 'The audio so far is kept.' : '') : degraded ? <>Retry them under <button type="button" className={buttonClass.quiet} onClick={() => setPanel('Outcomes')}>Outcomes</button></> : '';
+  const hint: ReactNode = state === 'attention_required' ? 'Processing stopped on a step. Stop and process, or open Minutes for details.' : state === 'interrupted' ? (audioKept ? 'The audio so far is kept.' : '') : '';
+  const lostSources = live ? items(sources.data).filter((source) => source.state === 'lost') : [];
   if (!word) return null;
   return <>
-    <div className={styles.status} role="status">
-      <span className={`${styles.statusWord} ${tone}`}>{word}</span>
+    <div className={styles.status}>
+      <span role="status" aria-live="polite" aria-atomic="true" className={styles.statusLive}>
+        <span className={`${styles.statusWord} ${tone}`}>{word}</span>
+        {hint && <span>{hint}</span>}
+      </span>
       {live && <span className={styles.elapsed}>{clock(elapsed)}</span>}
-      {hint && <span>{hint}</span>}
       {state === 'recording' && <AudioMeters />}
-      {live && items(sources.data).filter((source) => source.state === 'lost').map((source) => <span key={id(source)} className={styles.sourceState}><Badge tone="danger">{text(source.display_name) || channel(source.source_kind)} lost</Badge><CommandButton operation="meetings.source_retry" payload={{ source_id: id(source), expected_revision: revision(source) }}>Retry this source</CommandButton></span>)}
+      {lostSources.map((source) => <span key={id(source)} role="alert" className={styles.sourceState}><Badge tone="danger">{text(source.display_name) || channel(source.source_kind)} lost</Badge><CommandButton operation="meetings.source_retry" payload={{ source_id: id(source), expected_revision: revision(source) }}>Retry this source</CommandButton></span>)}
     </div>
+    {state === 'draft' && <CaptureReadiness meeting={meeting} />}
     {Boolean(meeting.interrupted_reason) && state !== 'complete' && <Notice danger>{text(meeting.interrupted_reason)}</Notice>}
   </>;
 }
@@ -149,7 +289,12 @@ function SplitForm({ meetingId, row }: { meetingId: string; row: RecordData }) {
   const query = useCursorResource('transcript.list', { meeting_id: meetingId, limit: 200 });
   const [picked, setPicked] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
-  useEffect(() => { if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage(); }, [query.hasNextPage, query.isFetchingNextPage, query.data?.pages.length]);
+  const nextPageFailed = query.isFetchNextPageError;
+  useEffect(() => {
+    if (query.hasNextPage && !query.isFetchingNextPage && !nextPageFailed && !query.isError) {
+      void query.fetchNextPage();
+    }
+  }, [query.hasNextPage, query.isFetchingNextPage, nextPageFailed, query.isError, query.data?.pages.length]);
   const lines = (query.data?.pages ?? []).flatMap((page) => items(page)).filter((line) => array(line.speaker_assignments).some((assignment) => assignment.speaker_id === id(row)));
   const needle = filter.trim().toLowerCase();
   const matching = needle ? lines.filter((line) => text(line.text).toLowerCase().includes(needle)) : lines;
@@ -158,7 +303,8 @@ function SplitForm({ meetingId, row }: { meetingId: string; row: RecordData }) {
     <fieldset className={styles.splitLines}>
       <legend>Lines to move{picked.length > 0 && ` (${picked.length} chosen)`}</legend>
       {lines.length > SPLIT_LINES_SHOWN && <input type="search" aria-label="Filter lines" placeholder="Filter lines" value={filter} onChange={(event) => setFilter(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />}
-      {query.isPending ? <small>Loading lines…</small> : query.isError ? <ErrorNotice error={query.error} /> : lines.length === 0 ? <small>This speaker has no lines.</small> : matching.slice(0, SPLIT_LINES_SHOWN).map((line) => <label key={id(line)} className={styles.check}><input type="checkbox" checked={picked.includes(id(line))} onChange={() => toggle(id(line))} /><span>{clock(line.start_ms)} · {text(line.text)}</span></label>)}
+      {query.isPending && !query.data ? <small>Loading lines…</small> : (query.isError && !query.data) ? <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} /> : lines.length === 0 ? <small>This speaker has no lines.</small> : matching.slice(0, SPLIT_LINES_SHOWN).map((line) => <label key={id(line)} className={styles.check}><input type="checkbox" checked={picked.includes(id(line))} onChange={() => toggle(id(line))} /><span>{clock(line.start_ms)} · {text(line.text)}</span></label>)}
+      {nextPageFailed && <ErrorNotice error={query.error} retry={() => { void query.fetchNextPage(); }} />}
       {matching.length > SPLIT_LINES_SHOWN && <small>Showing the first {SPLIT_LINES_SHOWN} of {matching.length} lines. Filter to find the rest.</small>}
     </fieldset>
   </CommandForm>;

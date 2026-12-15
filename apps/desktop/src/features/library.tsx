@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { nativeAvailable, nativeRequest, request } from '../lib/bridge';
@@ -7,7 +7,8 @@ import { useAllMeetings } from '../lib/paged-query';
 import { date, humanize, id, item, items, label, object, text, when, type Payload } from '../lib/data';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar } from '../components/ui';
 import { VirtualList } from '../components/virtual-list';
-import { PrepareEvent } from './connections';
+import { PrepareEvent, SeriesMeetings } from './connections';
+import { destinationOf, SetupLink } from './providers';
 import { useInterface } from '../lib/ui-store';
 import styles from './workspace.module.css';
 
@@ -15,27 +16,22 @@ export const LANGUAGES = [['en', 'English'], ['es', 'Spanish'], ['fr', 'French']
 export function NewMeeting({ trigger = 'New meeting', plain = false }: { trigger?: ReactNode; plain?: boolean }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const setAutoStart = useInterface((state) => state.setAutoStart);
   const projects = useResource('projects.list');
   const setup = useResource('setup.status');
   const languageSelectable = object(setup.data?.asr).language_selectable === true;
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button data-testid="new-meeting" className={plain ? undefined : buttonClass.primary}>{trigger}</button>} title="New meeting"><CommandForm operation="meetings.create" fields={[
-    { name: 'title', label: 'Meeting name (optional)' },
-    { name: 'project_id', label: 'Project', type: 'select', advanced: true, options: [{ value: '', label: 'No project' }, ...items(projects.data).filter((row) => !row.archived_at).map((row) => ({ value: id(row), label: label(row) }))] },
-    ...(languageSelectable ? [{ name: 'language', label: 'Language', type: 'select' as const, advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'auto', label: 'Detect automatically' }, ...LANGUAGES.map(([value, name]) => ({ value, label: name }))] }] : []),
-    { name: 'source', label: 'Capture', type: 'select', advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'both', label: 'Microphone and computer audio' }, { value: 'mic', label: 'Microphone only' }, { value: 'system', label: 'Computer audio only' }] },
-    { name: 'pre_briefing', label: 'Agenda', type: 'textarea', advanced: true },
-  ]} mapPayload={(payload) => { const { pre_briefing, ...meeting } = payload; return { ...meeting, config: { human_agenda: pre_briefing ?? '' } }; }} submit="Create meeting" onSuccess={(result) => { const meeting = item(result); setOpen(false); void navigate({ to: '/meeting/$meetingId', params: { meetingId: id(meeting) } }); }} /></Modal>;
-}
-
-/** Creates a meeting named after the current time and starts it with the Settings devices. */
-export function StartNow() {
-  const navigate = useNavigate();
-  const setAutoStart = useInterface((state) => state.setAutoStart);
-  const create = useMutation({
-    mutationFn: () => request('meetings.create', {}),
-    onSuccess: (result) => { const meetingId = id(item(result)); setAutoStart(meetingId); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); },
-  });
-  return <><button data-testid="start-now" disabled={!nativeAvailable() || create.isPending} onClick={() => create.mutate()}>{create.isPending ? 'Starting…' : 'Start meeting now'}</button>{create.error && <ErrorNotice error={create.error} />}</>;
+  // Both buttons submit the same form, so name, project and options apply to either path;
+  // the submitter decides whether capture starts right away.
+  const startAfterCreate = useRef(true);
+  return <Modal open={open} onOpenChange={setOpen} trigger={<button data-testid="new-meeting" className={plain ? undefined : buttonClass.primary}>{trigger}</button>} title="New meeting">
+    <div onSubmitCapture={(event) => { startAfterCreate.current = (event.nativeEvent as SubmitEvent).submitter?.dataset.intent !== 'create'; }}><CommandForm operation="meetings.create" fields={[
+      { name: 'title', label: 'Meeting name (optional)' },
+      { name: 'project_id', label: 'Project', type: 'select', advanced: true, options: [{ value: '', label: 'No project' }, ...items(projects.data).filter((row) => !row.archived_at).map((row) => ({ value: id(row), label: label(row) }))] },
+      ...(languageSelectable ? [{ name: 'language', label: 'Language', type: 'select' as const, advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'auto', label: 'Detect automatically' }, ...LANGUAGES.map(([value, name]) => ({ value, label: name }))] }] : []),
+      { name: 'source', label: 'Capture', type: 'select', advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'both', label: 'Microphone and computer audio' }, { value: 'mic', label: 'Microphone only' }, { value: 'system', label: 'Computer audio only' }] },
+      { name: 'pre_briefing', label: 'Agenda', type: 'textarea', advanced: true },
+    ]} mapPayload={(payload) => { const { pre_briefing, ...meeting } = payload; return { ...meeting, config: { human_agenda: pre_briefing ?? '' } }; }} submit="Start now" extraActions={<button type="submit" data-intent="create" disabled={!nativeAvailable()}>Create meeting</button>} onSuccess={(result) => { const meetingId = id(item(result)); setOpen(false); if (startAfterCreate.current) setAutoStart(meetingId); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); }} /></div>
+  </Modal>;
 }
 
 export function ImportMeeting() {
@@ -43,10 +39,30 @@ export function ImportMeeting() {
   const [title, setTitle] = useState('');
   const [retained, setRetained] = useState(false);
   const [consented, setConsented] = useState(false);
-  const [profileId, setProfileId] = useState('');
+  const [pickedProfileId, setPickedProfileId] = useState('');
   const profiles = useResource('entity.list', { collection: 'model_profiles' }, open);
+  const connections = useResource('entity.list', { collection: 'provider_connections' }, open);
+  const setup = useResource('setup.status', {}, open);
   const client = useQueryClient();
   const navigate = useNavigate();
+  const asrProfiles = items(profiles.data).filter((profile) => profile.role === 'asr');
+  const configuredProfileId = text(object(setup.data?.asr).profile_id);
+  const defaultProfileId = asrProfiles.some((profile) => id(profile) === configuredProfileId)
+    ? configuredProfileId
+    : id(asrProfiles[0] ?? {});
+  const profileId = pickedProfileId && asrProfiles.some((profile) => id(profile) === pickedProfileId)
+    ? pickedProfileId
+    : defaultProfileId;
+  const selectedProfile = asrProfiles.find((profile) => id(profile) === profileId);
+  const selectedConnection = selectedProfile
+    ? items(connections.data).find((connection) => id(connection) === text(selectedProfile.connection_id))
+    : undefined;
+  const destination = selectedConnection ? destinationOf(selectedConnection) : '';
+  const isLocal = selectedConnection
+    ? selectedConnection.declared_execution === 'local'
+      || (selectedConnection.declared_execution !== 'remote' && /^(local:\/\/|https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::|\/|$))/i.test(text(selectedConnection.endpoint)))
+    : false;
+  const noProfiles = profiles.isSuccess && asrProfiles.length === 0;
   const operation = useMutation({
     mutationFn: async () => {
       const grant = await nativeRequest('file_grant', { purpose: 'import_audio' });
@@ -55,7 +71,24 @@ export function ImportMeeting() {
     },
     onSuccess: async (result) => { await client.invalidateQueries({ queryKey: ['engine'] }); const meetingId = text(item(result).meeting_id ?? item(result).id); if (meetingId) { setOpen(false); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); } },
   });
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button>Import audio</button>} title="Import audio"><form onSubmit={(event) => { event.preventDefault(); operation.mutate(); }}><FieldInput field={{ name: 'title', label: 'Meeting name', required: true }} value={title} onChange={(value) => setTitle(text(value))} /><FieldInput field={{ name: 'profile_id', label: 'Transcription profile', type: 'select', required: true, options: [{ value: '', label: 'Choose profile' }, ...items(profiles.data).filter((profile) => profile.role === 'asr').map((profile) => ({ value: id(profile), label: label(profile) }))] }} value={profileId} onChange={(value) => setProfileId(text(value))} />{profiles.error && <ErrorNotice error={profiles.error} />}<label className={styles.check}><input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)} required />Allow temporary decoded audio (deleted afterwards)</label><label className={styles.check}><input type="checkbox" checked={retained} onChange={(event) => setRetained(event.target.checked)} />Keep the audio. I have permission from participants.</label><Notice>A remote transcription provider may process this audio.</Notice><button type="submit" disabled={!nativeAvailable() || operation.isPending || !consented || !profileId}>{operation.isPending ? 'Importing…' : 'Choose file and import'}</button>{operation.error && <ErrorNotice error={operation.error} />}</form></Modal>;
+  return <Modal open={open} onOpenChange={(next) => { setOpen(next); if (!next) setPickedProfileId(''); }} trigger={<button>Import audio</button>} title="Import audio">
+    {noProfiles ? <>
+      <Notice>No transcription profile is set up yet.</Notice>
+      <Toolbar><SetupLink>Set up transcription</SetupLink></Toolbar>
+    </> : <form className={styles.settingsForm} onSubmit={(event) => { event.preventDefault(); operation.mutate(); }}>
+      <FieldInput field={{ name: 'title', label: 'Meeting name', required: true }} value={title} onChange={(value) => setTitle(text(value))} />
+      <FieldInput field={{ name: 'profile_id', label: 'Transcription profile', type: 'select', required: true, options: [...(profileId ? [] : [{ value: '', label: 'Choose profile' }]), ...asrProfiles.map((profile) => ({ value: id(profile), label: label(profile) }))] }} value={profileId} onChange={(value) => setPickedProfileId(text(value))} />
+      {profiles.error && <ErrorNotice error={profiles.error} />}
+      {connections.error && <ErrorNotice error={connections.error} />}
+      {selectedProfile && selectedConnection && (isLocal
+        ? <Notice>Processed locally on this device.</Notice>
+        : <Notice>Audio will be sent to {destination || label(selectedConnection)} for transcription.</Notice>)}
+      <label className={styles.check}><input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)} required />Allow temporary decoded audio (deleted afterwards)</label>
+      <label className={styles.check}><input type="checkbox" checked={retained} onChange={(event) => setRetained(event.target.checked)} />Keep the audio. I have permission from participants.</label>
+      <button type="submit" className={buttonClass.primary} disabled={!nativeAvailable() || operation.isPending || !consented || !profileId}>{operation.isPending ? 'Importing…' : 'Choose file and import'}</button>
+      {operation.error && <ErrorNotice error={operation.error} />}
+    </form>}
+  </Modal>;
 }
 
 const STATE_LABEL: Record<string, string> = { draft: 'Not started', recording: 'Recording', paused: 'Paused', processing: 'Processing', complete: 'Complete', interrupted: 'Capture stopped', attention_required: 'Needs attention' };
@@ -68,7 +101,7 @@ function AttentionQueue() {
   const query = useResource('jobs.attention');
   const meetings = useAllMeetings();
   const [shown, setShown] = useState(PAGE);
-  return <Panel><AsyncView query={query}>{(data) => {
+  return <Panel>{meetings.isError && <ErrorNotice error={meetings.error} retry={meetings.retry} />}<AsyncView query={query}>{(data) => {
     const flagged = items({ items: data.meetings });
     const titles = new Map([...meetings.rows, ...flagged].map((meeting) => [id(meeting), label(meeting)]));
     const rows = [
@@ -85,7 +118,7 @@ function AttentionQueue() {
 
 function Upcoming() {
   const query = useResource('calendar.events', { upcoming: true });
-  return <Panel><AsyncView query={query}>{(data) => items(data).length === 0 ? <Empty title="No upcoming events" /> : items(data).map((row) => <article className={styles.listRow} key={id(row)}><div><strong>{label(row)}</strong><p>{date(row.start)}, {text(row.original_timezone, 'calendar timezone')}</p></div><PrepareEvent event={row} /></article>)}</AsyncView></Panel>;
+  return <Panel><AsyncView query={query}>{(data) => items(data).length === 0 ? <Empty title="No upcoming events" /> : items(data).map((row) => <article className={styles.listRow} key={id(row)}><div><strong>{label(row)}</strong><p>{date(row.start)}, {text(row.original_timezone, 'calendar timezone')}</p><SeriesMeetings event={row} /></div><PrepareEvent event={row} /></article>)}</AsyncView></Panel>;
 }
 
 export function LibraryPage() {

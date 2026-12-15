@@ -1,28 +1,42 @@
 /* Hallmark · dropped onClick={() => setDraft(null)}, onClick={() => setDraft(row)}, onOpenChange={setPrepareOpen}, onSuccess={() => setDraft(null)}, onSuccess={(result) => { setDraft(item(result)); setPrepareOpen(false); }} · minutes are made and saved in one step; no review, candidates or AI policy field */
 /* Hallmark · dropped onClick={() => exit.mutate()}, edit(blocks.filter((candidate), select(id(row)); setMenu({ row · quit takes a cancel flag, note remove asks twice, the mark-important dialog was renamed */
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { listen } from '@tauri-apps/api/event';
 import { ApplicationError, nativeAvailable, nativeRequest, request } from '../lib/bridge';
-import { flushDrafts } from '../lib/drafts';
+import { flushDrafts, hasPendingDrafts, subscribeDraftState } from '../lib/drafts';
 import { useResource } from '../lib/queries';
 import { useInterface } from '../lib/ui-store';
-import { array, date, id, item, items, label, object, revision, text, type Payload, type RecordData } from '../lib/data';
+import { id, item, items, label, object, revision, text, when, type RecordData } from '../lib/data';
 import { ActionMenu } from '../components/controls';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, ConfirmCommand, Details, EditResource, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar, useOpenState } from '../components/ui';
 import { CaptureControls, LanguageControl, MeetingStatus, SpeakersPanel } from './capture';
 import { Transcript } from './transcript';
 import { HumanNotes } from './notes';
-import { ActionsPanel, AnalysisPanel, AuthHint, CitedResult, FailureNote, ImportantPanel, NO_TRANSCRIPT, QuestionsPanel, failureText, useTask } from './outcomes';
+import { ResumeMeeting } from './resume';
+import { useMeetingTarget } from './meeting-location';
+import { ActionsPanel, AnalysisPanel, AuthHint, ImportantPanel, QuestionsPanel, failureText } from './outcomes';
+import { MakeMinutesButton, MinutesPanel } from './minutes';
 import { CandidatePanel, ReplayPanel } from './media';
-import { NeedsLlm } from './providers';
 import styles from './workspace.module.css';
 
-export function MeetingPage({ meetingId }: { meetingId: string }) {
+export function MeetingPage({ meetingId, utteranceId }: { meetingId: string; utteranceId?: string }) {
   const query = useResource('meetings.get', { id: meetingId });
   const setActiveMeeting = useInterface((state) => state.setActiveMeeting);
+  const selectUtterance = useInterface((state) => state.selectUtterance);
+  const action = useMeetingTarget('action');
+  const minutes = useMeetingTarget('minutes');
+  const setPanel = useInterface((state) => state.setPanel);
   useEffect(() => { setActiveMeeting(meetingId); return () => setActiveMeeting(null); }, [meetingId, setActiveMeeting]);
+  useEffect(() => {
+    if (utteranceId) selectUtterance({ meetingId, utteranceId });
+    else {
+      selectUtterance(null);
+      if (action) setPanel('Outcomes');
+      if (minutes) setPanel('Minutes');
+    }
+  }, [meetingId, utteranceId, action, minutes, selectUtterance, setPanel]);
   // Deleted elsewhere (another window, the API): say so instead of a raw not_found error.
   if (query.error instanceof ApplicationError && query.error.code === 'not_found') return <Empty title="This meeting no longer exists"><Link to="/">Back to the library</Link></Empty>;
   return <AsyncView query={query}>{(data) => <MeetingWorkspace meeting={item(data)} />}</AsyncView>;
@@ -33,28 +47,80 @@ function MeetingWorkspace({ meeting }: { meeting: RecordData }) {
   const panel = useInterface((state) => state.panel);
   const setPanel = useInterface((state) => state.setPanel);
   const recording = ['recording', 'starting', 'paused'].includes(text(meeting.state));
-  return <><PageHeader title={label(meeting)} showTitle><CaptureControls meeting={meeting} /><MeetingActions meeting={meeting} /></PageHeader><MeetingStatus meeting={meeting} /><CaptureAlert meeting={meeting} /><div className={styles.meeting}><div className={styles.record}><TabSet label="Meeting panels" value={panel} onValueChange={setPanel} tabs={[
+  return <><PageHeader title={label(meeting)} showTitle><CaptureControls meeting={meeting} /><MeetingActions meeting={meeting} /></PageHeader>
+    <MeetingStatus meeting={meeting} /><ProcessingStatus meeting={meeting} /><CaptureAlert meeting={meeting} />
+    {meeting.state === 'draft' && <ResumeMeeting key={meetingId} meeting={meeting} />}
+    <div className={styles.meeting}><div className={styles.record}><TabSet label="Meeting panels" value={panel} onValueChange={setPanel} tabs={[
     { label: 'Transcript', content: <><Transcript meetingId={meetingId} recording={recording} />{!recording && <CandidatePanel meetingId={meetingId} />}</> },
-    { label: 'Outcomes', content: <><AnalysisPanel meetingId={meetingId} /><ActionsPanel meetingId={meetingId} /><AnalysisPanel meetingId={meetingId} task="topics" /><QuestionsPanel meetingId={meetingId} /><ImportantPanel meetingId={meetingId} /></> },
+    { label: 'Outcomes', content: <><ClosingSummary meeting={meeting} /><AnalysisPanel meetingId={meetingId} /><ActionsPanel meetingId={meetingId} /><AnalysisPanel meetingId={meetingId} task="topics" /><QuestionsPanel meetingId={meetingId} /><ImportantPanel meetingId={meetingId} /></> },
     { label: 'Minutes', content: <><MinutesPanel meeting={meeting} /><FinalizationPanel meetingId={meetingId} /></> },
   ]} /></div><aside className={styles.margin} aria-label="Your notes"><HumanNotes meetingId={meetingId} />{!recording && <ReplayPanel meetingId={meetingId} recording={recording} />}</aside></div></>;
 }
 
 const CAPTURE_ALERTS: Record<string, string> = {
-  'capture.attention': 'Transcription needs attention',
-  'capture.backpressure': 'Transcription fell behind, so some speech was skipped',
-  'native.capture.error': 'Capture problem',
-  'native.capture.source_lost': 'An audio source was lost',
-  'native.dsp.mode': 'The speech detection model did not load, so quiet speech may be missed',
-  'native.engine.interrupted': 'The engine stopped, so capture stopped',
+  'capture.attention': 'Transcription needs attention.',
+  'capture.backpressure': 'Transcription fell behind, so some speech was skipped.',
+  'native.capture.error': 'Capture stopped due to a problem.',
+  'native.capture.source_lost': 'An audio source stopped. Reconnect the device, then restart capture.',
+  'native.dsp.mode': 'The speech detection model did not load, so quiet speech may be missed.',
+  'native.dsp.warning': 'Audio processing ran into a problem.',
+  'native.engine.interrupted': 'The engine stopped, so capture stopped.',
 };
 
+interface CaptureAlertState {
+  type: string;
+  code: string;
+  reason: string;
+  message: string;
+  sourceId: string;
+  sourceIndex?: number;
+  sourceKind: string;
+  details: RecordData;
+}
+
+function resolveSource(alert: CaptureAlertState, sources: RecordData[]): { source?: RecordData; label: string } {
+  const matched = sources.find((entry) => (alert.sourceId && id(entry) === alert.sourceId) || (alert.sourceIndex !== undefined && entry.source_index === alert.sourceIndex));
+  const kind = text(matched?.source_kind) || alert.sourceKind;
+  if (kind === 'mic') return { source: matched, label: 'Microphone' };
+  if (kind === 'system') return { source: matched, label: 'Computer audio' };
+  if (alert.sourceIndex === 0) return { source: matched, label: 'Microphone' };
+  if (alert.sourceIndex === 1) return { source: matched, label: 'Computer audio' };
+  return { source: matched, label: 'Audio source' };
+}
+
+function captureAlertText(alert: CaptureAlertState, sourceLabel: string): string {
+  const lower = sourceLabel.toLowerCase();
+  const code = alert.reason || alert.code;
+  switch (code) {
+    case 'endpoint_changed_or_bounded_ring_overflow':
+    case 'source_lost':
+      return `${sourceLabel} stopped. Reconnect the device, then restart capture.`;
+    case 'audio_transport_timeout':
+      return 'Audio capture stalled. Restart capture to continue.';
+    case 'source_stopped':
+      return `${sourceLabel} stopped unexpectedly. Restart capture to continue.`;
+    case 'utterance_rejected':
+    case 'utterance_handoff_timeout':
+      return `Some speech from ${lower} could not be sent for transcription.`;
+    case 'clock_reset':
+      return `${sourceLabel} timing reset. Some audio may have been skipped.`;
+    case 'asr_stalled':
+    case 'asr_failed':
+      return `Transcription stopped for ${lower}. Restart capture to continue.`;
+    case 'diarization_failed':
+      return `Speaker identification stopped for ${lower}. Transcripts will continue without speaker labels.`;
+  }
+  if (alert.type === 'native.capture.source_lost') return `${sourceLabel} stopped. Reconnect the device, then restart capture.`;
+  if (alert.type === 'native.dsp.warning') return `Echo cancellation turned off for ${lower}.`;
+  return CAPTURE_ALERTS[alert.type] ?? 'Capture needs attention.';
+}
+
 /** Problems reported while capturing, with the way out: restart capture (new stream, fresh speech timing) or reload. */
-function CaptureAlert({ meeting }: { meeting: RecordData }) {
+export function CaptureAlert({ meeting }: { meeting: RecordData }) {
   const meetingId = id(meeting);
   const client = useQueryClient();
   const sources = useResource('entity.list', { collection: 'capture_sources', filters: { meeting_id: meetingId } });
-  const [alert, setAlert] = useState<{ type: string; message: string } | null>(null);
+  const [alert, setAlert] = useState<CaptureAlertState | null>(null);
   useEffect(() => {
     if (!nativeAvailable()) return;
     let disposed = false; let cleanup: (() => void) | undefined;
@@ -65,15 +131,32 @@ function CaptureAlert({ meeting }: { meeting: RecordData }) {
       const data = object(payload.data);
       const target = text(payload.meeting_id ?? data.meeting_id);
       if (target && target !== meetingId) return;
-      setAlert({ type, message: text(data.message) });
+      const sourceIndex = typeof data.source_index === 'number' ? data.source_index : undefined;
+      const details: RecordData = {};
+      if (text(data.code)) details.code = text(data.code);
+      if (text(data.reason)) details.reason = text(data.reason);
+      if (text(data.message)) details.message = text(data.message);
+      if (sourceIndex !== undefined) details.source_index = sourceIndex;
+      setAlert({
+        type,
+        code: text(data.code),
+        reason: text(data.reason),
+        message: text(data.message),
+        sourceId: text(data.source_id),
+        sourceIndex,
+        sourceKind: text(data.source_kind),
+        details,
+      });
     }).then((unlisten) => { if (disposed) unlisten(); else cleanup = unlisten; });
     return () => { disposed = true; cleanup?.(); };
   }, [meetingId]);
   const live = ['recording', 'paused'].includes(text(meeting.state));
-  const source = items(sources.data)[0];
+  const sourceList = items(sources.data);
+  const resolved = alert ? resolveSource(alert, sourceList) : { source: undefined, label: 'Audio source' };
+  const source = resolved.source ?? sourceList[0];
   if (!alert && !(live && meeting.health === 'degraded')) return null;
   const interrupted = alert?.type === 'native.engine.interrupted';
-  return <Notice danger>{alert ? `${CAPTURE_ALERTS[alert.type]}${alert.message ? `: ${alert.message}` : ''}` : 'Some audio was not transcribed.'}<Toolbar>{live && source && !interrupted && <CommandButton operation="meetings.source_retry" payload={{ source_id: id(source) }} onSuccess={() => setAlert(null)}>Restart capture</CommandButton>}{interrupted && <button type="button" onClick={() => { setAlert(null); void client.invalidateQueries({ queryKey: ['engine'] }); }}>Reopen meeting</button>}{alert && <button type="button" onClick={() => setAlert(null)}>Dismiss</button>}</Toolbar></Notice>;
+  return <Notice danger>{alert ? captureAlertText(alert, resolved.label) : 'Some audio was not transcribed.'}{alert && Object.keys(alert.details).length > 0 && <Details title="Technical details" value={alert.details} />}<Toolbar>{live && source && !interrupted && <CommandButton operation="meetings.source_retry" payload={{ source_id: id(source) }} onSuccess={() => setAlert(null)}>Restart capture</CommandButton>}{interrupted && <button type="button" onClick={() => { setAlert(null); void client.invalidateQueries({ queryKey: ['engine'] }); }}>Reopen meeting</button>}{alert && <button type="button" onClick={() => setAlert(null)}>Dismiss</button>}</Toolbar></Notice>;
 }
 
 type MeetingDialog = 'export' | 'edit' | 'language' | 'speakers' | 'delete' | null;
@@ -114,56 +197,143 @@ function CopySummary({ meeting }: { meeting: RecordData }) {
   return <><button data-testid="copy-summary" disabled={copy.isPending} onClick={() => copy.mutate()}>{copy.isSuccess ? 'Copied' : 'Copy summary'}</button>{copy.error && <ErrorNotice error={copy.error} />}</>;
 }
 
-const STAGES: Record<string, string> = { drain: 'Finish the transcript', final_diarization: 'Tell speakers apart', final_analysis: 'Summary, actions and topics', minutes: 'Minutes', memory: 'Project memory', index: 'Search index' };
+const STAGES: Record<string, string> = { drain: 'Finishing the transcript', final_diarization: 'Identifying speakers', final_analysis: 'Writing summary, actions and topics', minutes: 'Writing minutes', memory: 'Updating project memory', index: 'Indexing for search' };
+const STAGE_TITLES: Record<string, string> = { drain: 'Finish the transcript', final_diarization: 'Tell speakers apart', final_analysis: 'Summary, actions and topics', minutes: 'Minutes', memory: 'Project memory', index: 'Search index' };
 const JOB_STATUS: Record<string, string> = { queued: 'Waiting', running: 'Running', succeeded: 'Done', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
 
 const STAGE_TASKS: Record<string, string[]> = { final_analysis: ['summary', 'actions', 'topics', 'artifacts'], minutes: ['minutes'], memory: ['memory'] };
 const TASK_NAMES: Record<string, string> = { summary: 'Summary', actions: 'Actions', topics: 'Topics', artifacts: 'Decisions and risks', minutes: 'Minutes', memory: 'Project memory' };
 
+function stageOf(job: RecordData): string {
+  return text(job.stage ?? object(job.payload).stage ?? job.kind);
+}
+
+function stageReasons(job: RecordData, stage: string, taskRows: RecordData[], hasMinutes: boolean): Map<string, { code: unknown; names: string[] }> {
+  const reasons = new Map<string, { code: unknown; names: string[] }>();
+  for (const row of taskRows) {
+    if (job.status !== 'succeeded' || row.status !== 'failed' || !STAGE_TASKS[stage]?.includes(text(row.task)) || (row.task === 'minutes' && hasMinutes)) continue;
+    const message = text(row.error, 'unknown error');
+    const reason = reasons.get(message) ?? { code: row.error_code, names: [] };
+    reason.names.push(TASK_NAMES[text(row.task)] ?? text(row.task));
+    reasons.set(message, reason);
+  }
+  return reasons;
+}
+
+function useFinalizationOverview(meeting: RecordData) {
+  const meetingId = id(meeting);
+  const state = text(meeting.state, 'draft');
+  const active = state === 'processing' || state === 'stopping' || state === 'attention_required';
+  const enabled = state !== 'draft' && state !== 'starting' && state !== 'recording' && state !== 'paused';
+  const jobsQuery = useResource(
+    'meetings.finalization',
+    { meeting_id: meetingId },
+    enabled,
+    (data) => active || items(data).some((job) => job.status === 'queued' || job.status === 'running'),
+  );
+  const tasksQuery = useResource(
+    'analysis.status',
+    { meeting_id: meetingId },
+    enabled,
+    (data) => active || items(data).some((row) => row.status === 'queued' || row.status === 'running'),
+  );
+  const minutesQuery = useResource('minutes.get', { meeting_id: meetingId }, enabled);
+  const jobs = items(jobsQuery.data);
+  const tasks = items(tasksQuery.data);
+  const hasMinutes = Boolean(id(object(minutesQuery.data?.item)));
+  const runningJob = jobs.find((job) => job.status === 'running') ?? jobs.find((job) => job.status === 'queued');
+  const failedJob = jobs.find((job) => job.status === 'failed' || job.status === 'cancelled');
+  const softFailed = !failedJob ? jobs.find((job) => stageReasons(job, stageOf(job), tasks, hasMinutes).size > 0) : undefined;
+  return { jobsQuery, tasksQuery, minutesQuery, jobs, tasks, hasMinutes, runningJob, failedJob, softFailed };
+}
+
+/** One status line under the title after Stop: real stage from job data, View processing, and recovery action on failure. */
+export function ProcessingStatus({ meeting }: { meeting: RecordData }) {
+  const state = text(meeting.state, 'draft');
+  const setPanel = useInterface((s) => s.setPanel);
+  const { runningJob, failedJob, softFailed } = useFinalizationOverview(meeting);
+  const degraded = state === 'complete' && meeting.health === 'degraded';
+  if (state !== 'processing' && !degraded && !failedJob && !softFailed) return null;
+
+  const activeStage = runningJob ? stageOf(runningJob) : '';
+  const failure = failedJob ?? softFailed;
+  const failedStage = failure ? stageOf(failure) : '';
+  const word = runningJob
+    ? (STAGES[activeStage] ?? `Running ${activeStage.replaceAll('_', ' ')}`)
+    : failure
+      ? `${STAGE_TITLES[failedStage] ?? failedStage.replaceAll('_', ' ')} ${failedJob?.status === 'cancelled' ? 'cancelled' : 'failed'}`
+      : degraded
+        ? 'Some AI results failed'
+        : 'Processing';
+  const isFailure = !runningJob && (Boolean(failure) || degraded);
+  const meetingId = id(meeting);
+
+  return <div className={styles.status} role="status" data-testid="processing-status">
+    <span className={`${styles.statusWord} ${isFailure ? styles.attention : ''}`}>{word}</span>
+    <button type="button" className={buttonClass.quiet} onClick={() => setPanel('Minutes')}>View processing</button>
+    {runningJob && <CommandButton operation="jobs.cancel" payload={{ id: id(runningJob), expected_revision: revision(runningJob) }}>Cancel</CommandButton>}
+    {!runningJob && failure && <CommandButton operation="meetings.retry" payload={{ meeting_id: meetingId, stage: failedStage }}>Retry {STAGE_TITLES[failedStage]?.toLowerCase() ?? 'stage'}</CommandButton>}
+  </div>;
+}
+
+/** Post-stop closing workspace strip on Outcomes: drafts saved, processing stage/recovery, minutes, and export without tab hopping. */
+export function ClosingSummary({ meeting }: { meeting: RecordData }) {
+  const state = text(meeting.state, 'draft');
+  const meetingId = id(meeting);
+  const setPanel = useInterface((s) => s.setPanel);
+  const [exportOpen, setExportOpen] = useState(false);
+  const dirty = useSyncExternalStore(
+    subscribeDraftState,
+    () => hasPendingDrafts(`notes:${meetingId}`),
+    () => false,
+  );
+  const { runningJob, failedJob, softFailed, hasMinutes } = useFinalizationOverview(meeting);
+  if (state !== 'processing' && state !== 'complete') return null;
+
+  const activeStage = runningJob ? stageOf(runningJob) : '';
+  const failure = failedJob ?? softFailed;
+  const failedStage = failure ? stageOf(failure) : '';
+  const stageText = runningJob
+    ? (STAGES[activeStage] ?? `Running ${activeStage.replaceAll('_', ' ')}`)
+    : failure
+      ? `${STAGE_TITLES[failedStage] ?? failedStage.replaceAll('_', ' ')} failed`
+      : state === 'processing'
+        ? 'Processing'
+        : 'Ready';
+
+  return <section className={styles.closingBar} aria-label="Meeting closing">
+    <div className={styles.closingMeta}>
+      <Badge tone={dirty ? 'warning' : 'success'}>{dirty ? 'Notes unsaved' : 'Notes saved'}</Badge>
+      <span>{stageText}</span>
+      <Badge tone={hasMinutes ? 'success' : 'neutral'}>{hasMinutes ? 'Minutes ready' : 'No minutes yet'}</Badge>
+    </div>
+    <Toolbar>
+      {!runningJob && failure && <CommandButton operation="meetings.retry" payload={{ meeting_id: meetingId, stage: failedStage }}>Retry</CommandButton>}
+      {hasMinutes
+        ? <button type="button" onClick={() => setPanel('Minutes')}>View minutes</button>
+        : <MakeMinutesButton meeting={meeting} />}
+      {state === 'complete' && <CopySummary meeting={meeting} />}
+      <button type="button" onClick={() => setExportOpen(true)}>Export…</button>
+      <button type="button" className={buttonClass.quiet} onClick={() => setPanel('Minutes')}>View processing</button>
+    </Toolbar>
+    <ExportControls meeting={meeting} open={exportOpen} onOpenChange={setExportOpen} />
+  </section>;
+}
+
 /** The engine marks a stage done even when its AI tasks failed softly. analysis.status holds the latest outcome per task (including later retries), so a stage fails while any of its tasks' latest outcome is a failure. */
-function FinalizationPanel({ meetingId }: { meetingId: string }) {
+export function FinalizationPanel({ meetingId }: { meetingId: string }) {
   const query = useResource('meetings.finalization', { meeting_id: meetingId });
   const tasks = useResource('analysis.status', { meeting_id: meetingId });
   const minutes = useResource('minutes.get', { meeting_id: meetingId });
   const hasMinutes = Boolean(id(object(minutes.data?.item)));
-  return <Panel title="Processing"><AsyncView query={query}>{(data) => items(data).length === 0 ? <Empty title="Not processed yet" /> : items(data).map((job) => {
-    const stage = text(job.stage ?? object(job.payload).stage ?? job.kind);
-    const reasons = new Map<string, { code: unknown; names: string[] }>();
-    for (const row of items(tasks.data)) {
-      if (job.status !== 'succeeded' || row.status !== 'failed' || !STAGE_TASKS[stage]?.includes(text(row.task)) || (row.task === 'minutes' && hasMinutes)) continue;
-      const message = text(row.error, 'unknown error');
-      const reason = reasons.get(message) ?? { code: row.error_code, names: [] };
-      reason.names.push(TASK_NAMES[text(row.task)] ?? text(row.task));
-      reasons.set(message, reason);
-    }
-    const failed = job.status === 'failed' || job.status === 'cancelled' || reasons.size > 0;
-    return <article className={styles.actionRow} key={id(job)}><div><strong>{STAGES[stage] ?? stage.replaceAll('_', ' ')}</strong><Badge tone={failed ? 'danger' : job.status === 'succeeded' ? 'success' : 'neutral'}>{failed ? (job.status === 'cancelled' ? 'Cancelled' : 'Failed') : JOB_STATUS[text(job.status)] ?? text(job.status)}</Badge>{Boolean(object(job.error).message) && <p>{failureText(object(job.error).message)}</p>}<AuthHint code={object(job.error).code} message={object(job.error).message} />{[...reasons].map(([message, reason]) => <Fragment key={message}><p>{reason.names.join(', ')}: {failureText(message)}</p><AuthHint code={reason.code} message={message} /></Fragment>)}{job.error && <Details title="Details" value={job.error} />}<small>Updated {date(job.updated_at)}</small></div><Toolbar>{(job.status === 'failed' || job.status === 'cancelled') && <CommandButton operation="meetings.retry" payload={{ meeting_id: meetingId, stage }}>Retry</CommandButton>}{['queued', 'running'].includes(text(job.status)) && <CommandButton operation="jobs.cancel" payload={{ id: id(job), expected_revision: revision(job) }}>Cancel</CommandButton>}</Toolbar></article>;
-  })}</AsyncView></Panel>;
-}
-
-/** One heading and one text box per section. The engine keeps the section set fixed (ids and sources), so sections can be edited but not added or removed. */
-function MinutesEditor({ meetingId, current }: { meetingId: string; current: RecordData }) {
-  const sections = array(current.sections);
-  const fields = sections.flatMap((section, index) => [{ name: `title_${index}`, label: `Section ${index + 1} heading`, required: true, value: text(section.title) }, { name: `text_${index}`, label: `Section ${index + 1} text`, type: 'textarea' as const, required: true, value: text(section.text) }]);
-  const mapPayload = (payload: Payload): Payload => ({ ...Object.fromEntries(Object.entries(payload).filter(([key]) => !/^(title|text)_\d+$/.test(key))), sections: sections.map((section, index) => ({ ...section, title: payload[`title_${index}`] ?? null, text: payload[`text_${index}`] ?? null })) });
-  return <EditResource operation="minutes.edit" row={current} fixed={{ meeting_id: meetingId }} label="Edit minutes" fields={fields} mapPayload={mapPayload} />;
-}
-
-function MinutesPanel({ meeting }: { meeting: RecordData }) {
-  const notes = useResource('notes.get', { meeting_id: id(meeting) });
-  const minutes = useResource('minutes.get', { meeting_id: id(meeting) });
-  const task = useTask(id(meeting), 'minutes');
-  const hasMinutes = Boolean(id(object(minutes.data?.item)));
-  const failed = task.failed && !hasMinutes;
-  const empty = text(meeting.state) === 'draft';
-  // The tab already says "Minutes", so the panel carries no title of its own.
-  return <Panel><Toolbar><NeedsLlm><span data-testid="prepare-minutes" title={empty ? NO_TRANSCRIPT : undefined}><CommandButton operation="minutes.prepare" disabled={empty} payload={{ meeting_id: id(meeting), note_revision: item(notes.data).revision ?? 0, transcript_revision: meeting.transcript_revision ?? 0 }}>{failed ? 'Retry' : hasMinutes ? 'Regenerate minutes' : 'Make minutes'}</CommandButton></span></NeedsLlm></Toolbar>
-    {failed && <FailureNote error={task.row?.error} code={task.row?.error_code} />}
-    <AsyncView query={minutes}>{(data) => {
-      const current = object(data.item);
-      return id(current) ? <><CitedResult result={current} /><MinutesEditor meetingId={id(meeting)} current={current} /></> : <Empty title="No minutes yet" />;
-    }}</AsyncView>
-  </Panel>;
+  return <Panel title="Processing"><AsyncView query={query}>{(data) => items(data).length === 0
+    ? (hasMinutes ? <Empty title="Minutes generated manually" /> : <Empty title="Not processed yet" />)
+    : items(data).map((job) => {
+      const stage = stageOf(job);
+      const reasons = stageReasons(job, stage, items(tasks.data), hasMinutes);
+      const failed = job.status === 'failed' || job.status === 'cancelled' || reasons.size > 0;
+      return <article className={styles.actionRow} key={id(job)}><div><strong>{STAGE_TITLES[stage] ?? stage.replaceAll('_', ' ')}</strong><Badge tone={failed ? 'danger' : job.status === 'succeeded' ? 'success' : 'neutral'}>{failed ? (job.status === 'cancelled' ? 'Cancelled' : 'Failed') : JOB_STATUS[text(job.status)] ?? text(job.status)}</Badge>{Boolean(object(job.error).message) && <p>{failureText(object(job.error).message)}</p>}<AuthHint code={object(job.error).code} message={object(job.error).message} />{[...reasons].map(([message, reason]) => <Fragment key={message}><p>{reason.names.join(', ')}: {failureText(message)}</p><AuthHint code={reason.code} message={message} /></Fragment>)}{job.error && <Details title="Details" value={job.error} />}<small>Updated {when(job.updated_at)}</small></div><Toolbar>{(job.status === 'failed' || job.status === 'cancelled') && <CommandButton operation="meetings.retry" payload={{ meeting_id: meetingId, stage }}>Retry</CommandButton>}{['queued', 'running'].includes(text(job.status)) && <CommandButton operation="jobs.cancel" payload={{ id: id(job), expected_revision: revision(job) }}>Cancel</CommandButton>}</Toolbar></article>;
+    })}</AsyncView></Panel>;
 }
 
 export function ExportControls({ meeting, open: controlledOpen, onOpenChange }: { meeting: RecordData; open?: boolean; onOpenChange?: (open: boolean) => void }) {
@@ -171,6 +341,7 @@ export function ExportControls({ meeting, open: controlledOpen, onOpenChange }: 
   const [format, setFormat] = useState('markdown');
   const [includeTranscript, setIncludeTranscript] = useState(false);
   const [recipients, setRecipients] = useState('');
+  const [copied, setCopied] = useState(false);
   const exportOperation = useMutation({
     mutationFn: async (share: 'save' | 'copy' | 'mailto') => {
       await flushDrafts();
@@ -179,19 +350,50 @@ export function ExportControls({ meeting, open: controlledOpen, onOpenChange }: 
       const result = await request('export.create', { meeting_id: id(meeting), expected_revision: revision(meeting), format: share === 'save' ? format : 'email', include_transcript: share === 'save' && includeTranscript, ...(grant ? { file_grant: grant.grant_id ?? '' } : {}) });
       if (share !== 'save') {
         if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('The meeting export did not return email text. Nothing was shared.');
-        return nativeRequest('clipboard_share', { request: { operation: share, text: result.text, recipients: recipients.split(',').map((entry) => entry.trim()).filter(Boolean), subject: text(meeting.title) } });
+        return nativeRequest('clipboard_share', { request: { operation: share, text: result.text, recipients: share === 'mailto' ? recipients.split(',').map((entry) => entry.trim()).filter(Boolean) : [], subject: text(meeting.title) } });
       }
       return result;
     },
+    onSuccess: (_data, share) => {
+      if (share === 'copy') setCopied(true);
+    },
   });
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   useEffect(() => {
     const handler = (): void => setOpen(true);
     window.addEventListener('meeting-save-minutes', handler);
     return () => window.removeEventListener('meeting-save-minutes', handler);
   }, []);
-  return <Modal open={open} onOpenChange={setOpen} trigger={controlled ? undefined : <button>Export…</button>} title="Export"><section className={styles.exportGroup}><h3>Save to file</h3><div className={styles.filters}><label>Format<select value={format} onChange={(event) => setFormat(event.target.value)}>{[['markdown', 'Markdown'], ['pdf', 'PDF'], ['docx', 'Word (DOCX)'], ['srt', 'Subtitles (SRT)'], ['json', 'JSON']].map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label><label className={styles.check}><input type="checkbox" checked={includeTranscript} onChange={(event) => setIncludeTranscript(event.target.checked)} />Include transcript</label></div><Toolbar><button className={buttonClass.primary} disabled={exportOperation.isPending || !nativeAvailable()} onClick={() => exportOperation.mutate('save')}>Save export…</button></Toolbar>{exportOperation.variables === 'save' && <>{exportOperation.error && <ErrorNotice error={exportOperation.error} />}{exportOperation.isSuccess && <Details value={exportOperation.data} />}</>}</section><section className={styles.exportGroup}><h3>Share by email</h3><label>Recipients, separated by commas<input value={recipients} onChange={(event) => setRecipients(event.target.value)} /></label><Toolbar><button disabled={exportOperation.isPending || !nativeAvailable() || !recipients.trim()} onClick={() => exportOperation.mutate('copy')}>Copy email</button><button disabled={exportOperation.isPending || !nativeAvailable() || !recipients.trim()} onClick={() => exportOperation.mutate('mailto')}>Open mail draft</button></Toolbar>{exportOperation.variables !== undefined && exportOperation.variables !== 'save' && <>{exportOperation.error && <ErrorNotice error={exportOperation.error} />}{exportOperation.isSuccess && <Details value={exportOperation.data} />}</>}</section><DeliveryPreview meeting={meeting} /></Modal>;
+  const shareResult = object(exportOperation.data);
+  const emailShortened = exportOperation.variables === 'mailto' && exportOperation.isSuccess && shareResult.shortened === true;
+  return <Modal open={open} onOpenChange={setOpen} trigger={controlled ? undefined : <button>Export…</button>} title="Export">
+    <section className={styles.exportGroup}>
+      <h3>Save to file</h3>
+      <div className={styles.filters}>
+        <label>Format<select value={format} onChange={(event) => setFormat(event.target.value)}>{[['markdown', 'Markdown'], ['pdf', 'PDF'], ['docx', 'Word (DOCX)'], ['srt', 'Subtitles (SRT)'], ['json', 'JSON']].map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+        <label className={styles.check}><input type="checkbox" checked={includeTranscript} onChange={(event) => setIncludeTranscript(event.target.checked)} />Include transcript</label>
+      </div>
+      <Toolbar><button className={buttonClass.primary} disabled={exportOperation.isPending || !nativeAvailable()} onClick={() => exportOperation.mutate('save')}>Save export…</button></Toolbar>
+      {exportOperation.variables === 'save' && <>{exportOperation.error && <ErrorNotice error={exportOperation.error} />}{exportOperation.isSuccess && <Details value={exportOperation.data} />}</>}
+    </section>
+    <section className={styles.exportGroup}>
+      <h3>Share by email</h3>
+      <label>Recipients, separated by commas<input value={recipients} onChange={(event) => setRecipients(event.target.value)} /></label>
+      <Toolbar>
+        <button type="button" disabled={exportOperation.isPending || !nativeAvailable()} onClick={() => exportOperation.mutate('copy')}>{copied ? 'Copied' : 'Copy email'}</button>
+        <button type="button" disabled={exportOperation.isPending || !nativeAvailable() || !recipients.trim()} onClick={() => exportOperation.mutate('mailto')}>Open mail draft</button>
+      </Toolbar>
+      {copied && <Notice>Copied email text to clipboard.</Notice>}
+      {emailShortened && <Notice>The email draft was shortened for your mail app. The full text is on the clipboard. Paste it to replace the draft.</Notice>}
+      {exportOperation.variables !== undefined && exportOperation.variables !== 'save' && <>{exportOperation.error && <ErrorNotice error={exportOperation.error} />}{exportOperation.isSuccess && <Details value={exportOperation.data} />}</>}
+    </section>
+    <DeliveryPreview meeting={meeting} />
+  </Modal>;
 }
-
 /** Meeting delivery to a configured Slack or email destination: preview the exact text, then send it there. Shown only when a destination covers this meeting. */
 function DeliveryPreview({ meeting }: { meeting: RecordData }) {
   const destinations = useResource('delivery.list');

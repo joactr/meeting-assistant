@@ -56,10 +56,8 @@ export function clock(milliseconds: unknown): string {
   return hours ? `${hours}:${rest}` : rest;
 }
 
-export function date(value: unknown): string {
-  if (value === null || value === undefined || value === '') return 'Not set';
-  const parsed = new Date(typeof value === 'number' ? value : text(value));
-  return Number.isNaN(parsed.valueOf()) ? text(value) : parsed.toLocaleString();
+export function date(value: unknown, now: Date = new Date()): string {
+  return when(value, now);
 }
 
 export function pretty(value: unknown): string {

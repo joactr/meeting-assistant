@@ -91,9 +91,15 @@ function TaskRouting({ row, profiles, connections }: { row?: RecordData; profile
 
 const FIXED_HOSTS: Record<string, string> = { openai: 'api.openai.com', openrouter: 'openrouter.ai', anthropic: 'api.anthropic.com', gemini: 'generativelanguage.googleapis.com' };
 
+/** True when an Ollama model name routes to Ollama's remote cloud service. */
+export function isOllamaCloudModel(model: string): boolean {
+  const lower = model.trim().toLowerCase();
+  return lower === 'cloud' || lower.endsWith(':cloud') || lower.endsWith('-cloud') || lower.endsWith('cloud');
+}
+
 /** Host that would receive meeting data, or '' when the endpoint is this device and needs no consent. */
-export function consentHost(adapter: string, endpoint: string): string {
-  if (adapter === 'ollama') return '';
+export function consentHost(adapter: string, endpoint: string, model = ''): string {
+  if (adapter === 'ollama') return isOllamaCloudModel(model) ? 'Ollama cloud' : '';
   const fixed = FIXED_HOSTS[adapter];
   if (fixed) return fixed;
   const value = endpoint.trim();
@@ -102,6 +108,19 @@ export function consentHost(adapter: string, endpoint: string): string {
   return host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host) ? '' : host || 'this provider';
 }
 
+/** True when an endpoint parses as a complete http(s) URL with a host and no userinfo, query, or fragment. */
+export function isValidModelsEndpoint(endpoint: string): boolean {
+  const value = endpoint.trim();
+  if (!/^https?:\/\//i.test(value)) return false;
+  let parsed: URL;
+  try { parsed = new URL(value); } catch { return false; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (!parsed.hostname) return false;
+  if (parsed.username || parsed.password) return false;
+  if (parsed.search || value.includes('?')) return false;
+  if (parsed.hash || value.includes('#')) return false;
+  return true;
+}
 /** AI providers by display name, in the order the picker lists them. */
 export const PROVIDERS: Record<string, string> = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini', ollama: 'Ollama', 'azure-openai': 'Azure OpenAI', 'openai-compatible': 'Other OpenAI-compatible service' };
 const providerOrder = Object.keys(PROVIDERS);
@@ -128,6 +147,8 @@ export function LlmSetup() {
   const [keyVersion, setKeyVersion] = useState(0);
   const [contextWindow, setContextWindow] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<{ adapter: string; endpoint: string; items: RecordData[] } | null>(null);
+  const formGeneration = useRef(0);
   const adapter = choice || text(active.adapter) || adapters[0] || 'ollama';
   const onActive = adapter === text(active.adapter);
   const modelValue = model ?? (onActive ? text(active.model_id) : '');
@@ -139,42 +160,80 @@ export function LlmSetup() {
   const savedRef = sameDestination && !isOllama ? text(activeConnection?.secret_ref) : '';
   // A typed key counts once the vault holds that exact text: stored on blur, or by Save when Save comes first.
   const keyRef = keyText ? (stored.value === keyText ? stored.ref : '') : savedRef;
-  const canList = isOllama || Boolean(keyRef && (adapter === 'openrouter' || adapter === 'openai' || (adapter === 'openai-compatible' && endpointValue)));
-  const listed = useResource('setup.models', { adapter, ...(needsEndpoint && endpointValue ? { endpoint: endpointValue } : {}), ...(!isOllama && keyRef ? { secret_ref: keyRef } : {}) }, canList);
-  const available = items(listed.data);
-  const picked = available.find((row) => id(row) === modelValue)?.context_length;
-  const savedWindow = onActive && model === null && typeof activeProfile?.context_window === 'number' ? String(activeProfile.context_window) : undefined;
-  const windowValue = contextWindow ?? savedWindow ?? (typeof picked === 'number' ? String(picked) : isOllama ? '' : '128000');
-  const destination = consentHost(adapter, endpointValue);
-  const save = useMutation({
-    mutationFn: async () => {
-      const secret = keyText && !keyRef ? text((await request('secrets.store', { value: keyText })).secret_ref) : keyRef;
-      return request('setup.llm', { adapter, model: modelValue, ...(needsEndpoint ? { endpoint: endpointValue } : {}), ...(!isOllama && secret ? { secret_ref: secret } : {}), ...(windowValue ? { context_window: Number(windowValue) } : {}), ...(destination ? { accepted_destination: agreed } : {}) });
+  const endpointValid = !needsEndpoint || isValidModelsEndpoint(endpointValue);
+  const destination = consentHost(adapter, endpointValue, modelValue);
+  const ollamaListed = useResource('setup.models', { adapter }, adapters.length > 0 && isOllama);
+  const listModels = useMutation({
+    mutationFn: async (submitted: { generation: number; adapter: string; endpoint: string; needsEndpoint: boolean; keyText: string; keyRef: string; acceptedDestination: boolean }) => {
+      const secret = submitted.keyText && !submitted.keyRef ? text((await request('secrets.store', { value: submitted.keyText })).secret_ref) : submitted.keyRef;
+      if (submitted.keyText && secret && stored.value !== submitted.keyText) setStored({ value: submitted.keyText, ref: secret });
+      const result = await request('setup.models', {
+        adapter: submitted.adapter,
+        ...(submitted.needsEndpoint ? { endpoint: submitted.endpoint } : {}),
+        ...(secret ? { secret_ref: secret } : {}),
+        ...(submitted.acceptedDestination ? { accepted_destination: true } : {}),
+      });
+      return { adapter: submitted.adapter, endpoint: submitted.endpoint, items: items(result) };
     },
-    // Clear the typed key once saved: the field remounts empty and shows "API key saved".
-    onSuccess: async () => { setKeyText(''); setKeyVersion((version) => version + 1); await client.invalidateQueries({ queryKey: ['engine'] }); },
+    onSuccess: (result, submitted) => {
+      if (formGeneration.current === submitted.generation) setFetchedModels(result);
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (submitted: { generation: number; adapter: string; model: string; endpoint: string; needsEndpoint: boolean; isOllama: boolean; keyText: string; keyRef: string; windowValue: string; destination: string; agreed: boolean }) => {
+      const secret = submitted.keyText && !submitted.keyRef ? text((await request('secrets.store', { value: submitted.keyText })).secret_ref) : submitted.keyRef;
+      return request('setup.llm', { adapter: submitted.adapter, model: submitted.model, ...(submitted.needsEndpoint ? { endpoint: submitted.endpoint } : {}), ...(!submitted.isOllama && secret ? { secret_ref: secret } : {}), ...(submitted.windowValue ? { context_window: Number(submitted.windowValue) } : {}), ...(submitted.destination ? { accepted_destination: submitted.agreed } : {}) });
+    },
+    // Clear the typed key only if the user has not edited the key or switched providers since saving started.
+    onSuccess: async (_result, submitted) => {
+      if (formGeneration.current === submitted.generation) {
+        setKeyText('');
+        setKeyVersion((version) => version + 1);
+      }
+      await client.invalidateQueries({ queryKey: ['engine'] });
+    },
   });
   // Test checks what is saved, so it waits until the form matches it.
   const dirty = (choice !== '' && !onActive) || (model !== null && model !== text(active.model_id)) || keyText !== '' || (endpoint !== null && endpoint !== text(activeConnection?.endpoint));
   const test = useMutation({ mutationFn: () => request('providers.test', { connection_id: id(activeConnection ?? {}), profile_id: text(active.profile_id), ...(destination ? { accepted_destination: true } : {}) }) });
   // Already allowed for this destination: no checkbox, unless the engine still asks (other data or scope).
   const consented = sameDestination && activeConnection !== undefined && consents.some((row) => text(row.destination_fingerprint) === destinationOf(activeConnection) && !row.revoked_at);
-  const askConsent = Boolean(destination) && (!consented || (save.error instanceof ApplicationError && save.error.code === 'consent_required'));
+  const consentError = (save.error instanceof ApplicationError && save.error.code === 'consent_required') || (listModels.error instanceof ApplicationError && listModels.error.code === 'consent_required');
+  const askConsent = Boolean(destination) && (!consented || consentError);
+  const modelsConsented = !destination || (consented && !consentError) || agreed;
+  const canRequestModels = !isOllama && Boolean((keyRef || keyText.trim()) && (adapter === 'openrouter' || adapter === 'openai' || (adapter === 'openai-compatible' && endpointValid)));
+  const matchingModels = !isOllama && fetchedModels && fetchedModels.adapter === adapter && (!needsEndpoint || fetchedModels.endpoint === endpointValue.trim()) ? fetchedModels.items : [];
+  const available = isOllama ? items(ollamaListed.data) : matchingModels;
+  const picked = available.find((row) => id(row) === modelValue)?.context_length;
+  const savedWindow = onActive && model === null && typeof activeProfile?.context_window === 'number' ? String(activeProfile.context_window) : undefined;
+  const windowValue = contextWindow ?? savedWindow ?? (typeof picked === 'number' ? String(picked) : isOllama ? '' : '128000');
   const missingKey = !isOllama && adapter !== 'openai-compatible' && !keyText && !savedRef;
-  const choose = (value: string): void => { setChoice(value); setModel(''); setEndpoint(''); setKeyText(''); setContextWindow(null); setAgreed(false); save.reset(); test.reset(); };
+  const choose = (value: string): void => { formGeneration.current += 1; setChoice(value); setModel(''); setEndpoint(''); setKeyText(''); setContextWindow(null); setAgreed(false); setFetchedModels(null); save.reset(); test.reset(); listModels.reset(); };
+  const updateKey = (value: string): void => { formGeneration.current += 1; setKeyText(value); };
+  const listModelsDisabledReason = needsEndpoint && !endpointValid
+    ? 'Use a full http:// or https:// URL'
+    : !(keyRef || keyText.trim())
+      ? 'Enter an API key'
+      : !modelsConsented && destination
+        ? 'Allow contacting this provider'
+        : undefined;
   if (adapters.length === 0) return null;
   // stopPropagation: the dialog can open from inside another form (Search), and React bubbles submit through portals.
-  return <form className={styles.settingsForm} onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); save.mutate(); }}>
+  return <form className={styles.settingsForm} onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); save.mutate({ generation: formGeneration.current, adapter, model: modelValue, endpoint: endpointValue, needsEndpoint, isOllama, keyText, keyRef, windowValue, destination, agreed }); }}>
     <FieldInput field={{ name: 'provider', label: 'Provider', type: 'select', options: adapters.map((value) => ({ value, label: value === 'ollama' && running ? 'Ollama (running on this computer)' : PROVIDERS[value] ?? value })) }} value={adapter} onChange={(value) => choose(text(value))} />
-    {needsEndpoint && <FieldInput field={{ name: 'endpoint', label: 'Endpoint', required: true }} value={endpointValue} onChange={(value) => setEndpoint(text(value))} />}
-    {!isOllama && <SecretInput key={`${adapter}:${keyVersion}`} label="API key" saved={Boolean(savedRef) && !keyText} onInput={setKeyText} onStored={(ref, value) => setStored({ ref, value })} />}
-    <FieldInput field={{ name: 'model', label: 'Model', required: true, ...(canList && available.length > 0 ? { suggestions: available.map(id) } : {}) }} value={modelValue} onChange={(value) => setModel(text(value))} />
-    {canList && listed.isLoading && <p>Loading models…</p>}
-    {canList && Boolean(listed.error) && <ErrorNotice error={listed.error} />}
+    {needsEndpoint && <FieldInput field={{ name: 'endpoint', label: 'Endpoint', required: true }} value={endpointValue} onChange={(value) => { formGeneration.current += 1; setEndpoint(text(value)); setAgreed(false); setFetchedModels(null); listModels.reset(); }} />}
+    {!isOllama && <SecretInput key={`${adapter}:${keyVersion}`} label="API key" saved={Boolean(savedRef) && !keyText} onInput={updateKey} onStored={(ref, value) => setStored({ ref, value })} />}
+    <FieldInput field={{ name: 'model', label: 'Model', required: true, ...(available.length > 0 ? { suggestions: available.map(id) } : {}) }} value={modelValue} onChange={(value) => { const next = text(value); setModel(next); if (consentHost(adapter, endpointValue, next) !== destination) setAgreed(false); }} />
+    {askConsent && <label className={styles.check}><input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />Send meeting data to {destination}</label>}
+    {!isOllama && (adapter === 'openrouter' || adapter === 'openai' || adapter === 'openai-compatible') && <Toolbar>
+      <button type="button" title={listModelsDisabledReason} disabled={!nativeAvailable() || !canRequestModels || !modelsConsented || listModels.isPending} onClick={() => listModels.mutate({ generation: formGeneration.current, adapter, endpoint: endpointValue.trim(), needsEndpoint, keyText, keyRef, acceptedDestination: Boolean(destination) && (agreed || (consented && !consentError)) })}>{listModels.isPending ? 'Loading models…' : 'List models'}</button>
+      {listModelsDisabledReason && <small>{listModelsDisabledReason}</small>}
+    </Toolbar>}
+    {isOllama && ollamaListed.isLoading && <p>Loading models…</p>}
+    {(Boolean(listModels.error) || (isOllama && Boolean(ollamaListed.error))) && <ErrorNotice error={listModels.error ?? ollamaListed.error} />}
     <FilterDisclosure title="Advanced"><FieldInput field={{ name: 'context_window', label: 'Context window (tokens)', type: 'number', min: 1 }} value={windowValue} onChange={(value) => setContextWindow(text(value))} /></FilterDisclosure>
     {Boolean(save.error) && <ErrorNotice error={save.error} />}
     {save.isSuccess && <Notice>AI for summaries is set up.</Notice>}
-    {askConsent && <label className={styles.check}><input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />Send meeting data to {destination}</label>}
     <Toolbar>
       <button type="submit" disabled={!nativeAvailable() || !modelValue || missingKey || (askConsent && !agreed) || save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
       {status.data?.llm_ready === true && activeConnection && <button type="button" title={dirty ? 'Save your changes first' : `Send a short test request${destination ? ` to ${destination}` : ''}`} disabled={!nativeAvailable() || dirty || test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing…' : 'Test connection'}</button>}
@@ -195,16 +254,16 @@ export function NeedsLlm({ children }: { children: ReactNode }) {
   return status.data?.llm_ready === false ? <LlmSetupButton /> : <>{children}</>;
 }
 
-/** Where a connection sends data: the destination fingerprint the engine stores in consents (connection_value in policies.py). */
+/** Where a connection sends data: the canonical destination the engine persists on the row and stores in consents. */
 export function destinationOf(connection: RecordData): string {
-  return text(object(connection.nonsecret_settings).destination_fingerprint ?? connection.destination_fingerprint ?? connection.endpoint);
+  return text(connection.destination_fingerprint ?? object(connection.nonsecret_settings).destination_fingerprint ?? connection.endpoint);
 }
 
 const downloading = (entry: RecordData): boolean => ['downloading', 'extracting'].includes(text(object(entry.download).state));
 const mib = (bytes: number): string => (bytes / 1024 / 1024).toFixed(0);
 
 /** catalog.list, refreshed every second while a download runs and everything else once it ends. */
-function useCatalog() {
+export function useCatalog() {
   const client = useQueryClient();
   const query = useResource('catalog.list', {}, true, (data) => items(data).some(downloading));
   const busy = items(query.data).some(downloading);
@@ -214,6 +273,30 @@ function useCatalog() {
     wasBusy.current = busy;
   }, [busy]);
   return query;
+}
+
+/** Top-bar progress banner for active model downloads when the setup dialog is closed. */
+export function ModelDownloadBanner({ hidden, onOpen, className }: { hidden: boolean; onOpen: () => void; className?: string }) {
+  const catalog = useCatalog();
+  const client = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: (modelId: string) => request('catalog.cancel_download', { id: modelId }),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['engine', 'catalog.list'] }); },
+  });
+  if (hidden) return null;
+  const active = items(catalog.data).find((row) => row.role !== 'runtime' && downloading(row));
+  if (!active) return null;
+  const download = object(active.download);
+  const done = number(download.done);
+  const total = number(download.total);
+  const pct = total > 0 ? Math.round(done / total * 100) : 0;
+  const statusText = download.state === 'extracting' ? `Installing ${label(active)}…` : `Downloading ${label(active)} ${pct}% (${mib(done)} of ${mib(total)} MiB)`;
+  return <div role="status" className={className ?? styles.aiRow} data-testid="model-download-banner">
+    <span>{statusText}</span>
+    <progress value={done} max={total || 1} />
+    <button type="button" onClick={onOpen}>Show setup</button>
+    <button type="button" disabled={!nativeAvailable() || cancel.isPending} onClick={() => cancel.mutate(id(active))}>{cancel.isPending ? 'Cancelling…' : 'Cancel'}</button>
+  </div>;
 }
 
 export function ModelSettings() {
@@ -239,11 +322,29 @@ function ModelCard({ entry, inUse }: { entry: RecordData; inUse: boolean }) {
 
 /** License review and download; the engine also switches the model's task to it. */
 function ModelDownload({ entry }: { entry: RecordData }) {
+  const client = useQueryClient();
   const download = object(entry.download);
   const done = number(download.done);
   const total = number(download.total);
   const active = downloading(entry);
   const [stalled, setStalled] = useState(false);
+  const cancel = useMutation({
+    mutationFn: () => request('catalog.cancel_download', { id: id(entry) }),
+    onSuccess: async () => {
+      setStalled(false);
+      await client.invalidateQueries({ queryKey: ['engine', 'catalog.list'] });
+    },
+  });
+  const retry = useMutation({
+    mutationFn: async () => {
+      if (active) await request('catalog.cancel_download', { id: id(entry) });
+      return request('catalog.download', { id: id(entry), accepted_license: true, accepted_destination: true });
+    },
+    onSuccess: async () => {
+      setStalled(false);
+      await client.invalidateQueries({ queryKey: ['engine', 'catalog.list'] });
+    },
+  });
   // "Installing…" only while progress advances: a stuck download or extraction becomes an error with Retry.
   useEffect(() => {
     setStalled(false);
@@ -251,15 +352,33 @@ function ModelDownload({ entry }: { entry: RecordData }) {
     const timer = window.setTimeout(() => setStalled(true), download.state === 'extracting' ? 300_000 : 60_000);
     return () => window.clearTimeout(timer);
   }, [active, download.state, done]);
-  if (active && !stalled) return <span><progress value={done} max={total} /> <small>{download.state === 'extracting' ? 'Installing…' : `${Math.round(done / total * 100)}%, ${mib(done)} of ${mib(total)} MiB`}</small></span>;
+  if (active && !stalled) {
+    const pct = total > 0 ? Math.round(done / total * 100) : 0;
+    return <span>
+      <progress value={done} max={total || 1} />{' '}
+      <small>{download.state === 'extracting' ? 'Installing…' : `${pct}%, ${mib(done)} of ${mib(total)} MiB`}</small>{' '}
+      <button type="button" disabled={!nativeAvailable() || cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel'}</button>
+      {Boolean(cancel.error) && <ErrorNotice error={cancel.error} />}
+    </span>;
+  }
   const failed = stalled || download.state === 'failed';
-  return <>{failed && <Notice danger>{stalled ? 'The download stopped making progress.' : text(download.error, 'Download failed')}</Notice>}<ModelDownloadDialog entry={entry} retry={failed} /></>;
+  if (failed) {
+    return <>
+      <Notice danger>{stalled ? 'The download stopped making progress.' : text(download.error, 'Download failed')}</Notice>
+      <Toolbar>
+        <button type="button" disabled={!nativeAvailable() || retry.isPending || cancel.isPending} onClick={() => retry.mutate()}>{retry.isPending ? 'Retrying…' : 'Retry'}</button>
+        {active && <button type="button" disabled={!nativeAvailable() || cancel.isPending || retry.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? 'Cancelling…' : 'Cancel'}</button>}
+      </Toolbar>
+      {(Boolean(retry.error) || Boolean(cancel.error)) && <ErrorNotice error={retry.error ?? cancel.error} />}
+    </>;
+  }
+  return <ModelDownloadDialog entry={entry} />;
 }
 
-function ModelDownloadDialog({ entry, retry }: { entry: RecordData; retry: boolean }) {
+function ModelDownloadDialog({ entry }: { entry: RecordData }) {
   const [open, setOpen] = useState(false);
   const license = object(entry.license);
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button>{retry ? 'Retry' : 'Download…'}</button>} title={`Download ${label(entry)}`}><Details value={entry} title="Details" /><p className={styles.preWrap}>{text(license.text ?? entry.license_text)}</p><CommandForm operation="catalog.download" fixed={{ id: id(entry), accepted_license: true, accepted_destination: true }} fields={[]} submit="Download" confirm="I accept the license above." onSuccess={() => setOpen(false)} /></Modal>;
+  return <Modal open={open} onOpenChange={setOpen} trigger={<button type="button">Download…</button>} title={`Download ${label(entry)}`}><Details value={entry} title="Details" /><p className={styles.preWrap}>{text(license.text ?? entry.license_text)}</p><CommandForm operation="catalog.download" fixed={{ id: id(entry), accepted_license: true, accepted_destination: true }} fields={[]} submit="Download" confirm="I accept the license above." onSuccess={() => setOpen(false)} /></Modal>;
 }
 
 function ModelRow({ entry, current }: { entry: RecordData; current: string }) {
@@ -306,16 +425,32 @@ export function useGetStarted() {
 
 function SummarySetup() {
   const status = useResource('setup.status');
+  const consents = items(useResource('consents.list').data);
+  const connections = items(useResource('entity.list', { collection: 'provider_connections' }).data);
   const client = useQueryClient();
   const ollama = object(status.data?.ollama);
   const models = (Array.isArray(ollama.models) ? ollama.models : []).map((name) => text(name)).filter(Boolean);
   const [model, setModel] = useState('');
+  const [otherProvider, setOtherProvider] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const picked = model || models[0] || '';
-  const use = useMutation({ mutationFn: () => request('setup.llm', { adapter: 'ollama', model: picked }), onSuccess: async () => { await client.invalidateQueries({ queryKey: ['engine'] }); } });
-  if (ollama.available !== true || models.length === 0) return <LlmSetup />;
+  const destination = consentHost('ollama', '', picked);
+  const ollamaConnection = connections.find((row) => text(row.adapter_id) === 'ollama');
+  const consented = Boolean(ollamaConnection) && consents.some((row) => text(row.destination_fingerprint) === destinationOf(ollamaConnection!) && !row.revoked_at);
+  const use = useMutation({
+    mutationFn: () => request('setup.llm', { adapter: 'ollama', model: picked, ...(destination ? { accepted_destination: agreed || consented } : {}) }),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['engine'] }); },
+  });
+  const consentError = use.error instanceof ApplicationError && use.error.code === 'consent_required';
+  const askConsent = Boolean(destination) && (!consented || consentError);
+  if (otherProvider || ollama.available !== true || models.length === 0) return <LlmSetup />;
   return <div className={styles.settingsForm}>
-    {models.length > 1 && <FieldInput field={{ name: 'model', label: 'Model', type: 'select', options: models.map((name) => ({ value: name, label: name })) }} value={picked} onChange={(value) => setModel(text(value))} />}
-    <button type="button" disabled={!nativeAvailable() || use.isPending} onClick={() => use.mutate()}>{use.isPending ? 'Saving…' : `Use ${picked}`}</button>
+    {models.length > 1 && <FieldInput field={{ name: 'model', label: 'Model', type: 'select', options: models.map((name) => ({ value: name, label: name })) }} value={picked} onChange={(value) => { setModel(text(value)); setAgreed(false); use.reset(); }} />}
+    {askConsent && <label className={styles.check}><input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />Send meeting data to {destination}</label>}
+    <Toolbar>
+      <button type="button" disabled={!nativeAvailable() || (askConsent && !agreed) || use.isPending} onClick={() => use.mutate()}>{use.isPending ? 'Saving…' : `Use ${picked}`}</button>
+      <button type="button" onClick={() => setOtherProvider(true)}>Use another provider</button>
+    </Toolbar>
     {Boolean(use.error) && <ErrorNotice error={use.error} />}
     {use.isSuccess && <Notice>Summaries are set up.</Notice>}
   </div>;
@@ -328,6 +463,9 @@ export function GetStarted({ open, onOpenChange }: { open: boolean; onOpenChange
   const asr = items(catalog.data).filter((row) => row.role === 'asr' && !row.blocked_reason);
   const recommended = asr.find((row) => id(row) === 'whisper-large-v3-turbo' && row.gpu === true) ?? asr.find((row) => id(row) === 'parakeet-tdt-v3-int8') ?? asr[0];
   const current = text(object(status.data?.asr).model_id, '');
+  const anyDownloading = items(catalog.data).some(downloading);
+  const ready = status.data?.asr_ready === true;
+  const closeLabel = anyDownloading ? 'Continue in background' : ready ? 'Done' : 'Skip for now';
   return <Modal open={open} onOpenChange={onOpenChange} title="Get started">
     <h3>Transcription</h3>
     <AsyncView query={catalog}>{() => <>
@@ -336,7 +474,7 @@ export function GetStarted({ open, onOpenChange }: { open: boolean; onOpenChange
     </>}</AsyncView>
     <h3>Summaries</h3>
     <SummarySetup />
-    <Toolbar>{status.data?.asr_ready !== true && <button type="button" onClick={() => onOpenChange(false)}>Skip for now</button>}<button type="button" onClick={() => onOpenChange(false)}>Done</button></Toolbar>
+    <Toolbar><button type="button" onClick={() => onOpenChange(false)}>{closeLabel}</button></Toolbar>
   </Modal>;
 }
 

@@ -6,7 +6,8 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { ApplicationError, nativeAvailable } from '../lib/bridge';
 import { useCommand, useNativeResource } from '../lib/queries';
 import { updatePreferences } from '../lib/preferences';
-import { object, pretty, safeParse, text, type Json, type Payload, type RecordData } from '../lib/data';
+import { useInterface } from '../lib/ui-store';
+import { item, object, pretty, safeParse, text, type Json, type Payload, type RecordData } from '../lib/data';
 import styles from './ui.module.css';
 
 /** Class names for plain `<button>`s: default buttons are secondary (ink outline); these give the primary, quiet or danger look. */
@@ -29,19 +30,25 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
 export function Empty({ title = 'Nothing here yet', children }: { title?: string; children?: ReactNode }) { return <div className={styles.empty}><strong>{title}</strong>{children}</div>; }
 export function Notice({ children, danger = false }: { children: ReactNode; danger?: boolean }) { return <div role={danger ? 'alert' : 'status'} className={`${styles.notice} ${danger ? styles.danger : ''}`}>{children}</div>; }
 
-export function ErrorNotice({ error, retry, children }: { error: unknown; retry?: () => void; children?: ReactNode }) {
+function isConflictError(error: unknown): boolean {
   const failure = error instanceof ApplicationError ? error : new ApplicationError(error);
-  const conflict = failure.code.includes('conflict') || failure.code.includes('revision');
-  const details = Object.entries(failure.details).filter(([, value]) => value !== null && value !== '');
-  return <div role="alert" className={`${styles.notice} ${styles.danger}`}><strong>{conflict ? 'Changed elsewhere. Your changes have not been discarded.' : 'Something went wrong'}</strong><p>{failure.message}</p>{(details.length > 0 || failure.traceId) && <details className={styles.details}><summary>Technical details</summary>{details.map(([key, value]) => <small key={key}>{key.replaceAll('_', ' ')}: {typeof value === 'string' ? value : JSON.stringify(value)}</small>)}{failure.traceId && <small>Trace: {failure.traceId}</small>}</details>}{children}{retry && <button type="button" onClick={retry}>{conflict ? 'Reload saved version' : 'Try again'}</button>}</div>;
+  return failure.code.includes('conflict') || failure.code.includes('revision');
 }
 
-export function AsyncView({ query, children, empty, isEmpty = false }: { query: Pick<UseQueryResult<RecordData>, 'isPending' | 'isError' | 'error' | 'data' | 'isFetching'> & { refetch: () => unknown }; children: (data: RecordData) => ReactNode; empty?: ReactNode; isEmpty?: boolean }) {
+export function ErrorNotice({ error, retry, reload, children }: { error: unknown; retry?: () => void; reload?: () => void; children?: ReactNode }) {
+  const failure = error instanceof ApplicationError ? error : new ApplicationError(error);
+  const conflict = isConflictError(failure);
+  const details = Object.entries(failure.details).filter(([, value]) => value !== null && value !== '');
+  return <div role="alert" className={`${styles.notice} ${styles.danger}`}><strong>{conflict ? 'Changed elsewhere. Your changes have not been discarded.' : 'Something went wrong'}</strong><p>{failure.message}</p>{(details.length > 0 || failure.traceId) && <details className={styles.details}><summary>Technical details</summary>{details.map(([key, value]) => <small key={key}>{key.replaceAll('_', ' ')}: {typeof value === 'string' ? value : JSON.stringify(value)}</small>)}{failure.traceId && <small>Trace: {failure.traceId}</small>}</details>}{children}{conflict && reload && <button type="button" onClick={reload}>Reload saved values</button>}{!conflict && retry && <button type="button" onClick={retry}>Try again</button>}</div>;
+}
+
+export function AsyncView({ query, children, empty, isEmpty = false }: { query: Pick<UseQueryResult<RecordData>, 'isPending' | 'isError' | 'error' | 'data' | 'isFetching'> & { refetch: () => unknown; isFetchNextPageError?: boolean }; children: (data: RecordData) => ReactNode; empty?: ReactNode; isEmpty?: boolean }) {
   if (!nativeAvailable()) return <Empty title="Desktop connection unavailable" />;
-  if (query.isPending) return <div className={styles.loading} role="status">Loading…</div>;
-  if (query.isError) return <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} />;
-  if (isEmpty) return <>{empty ?? <Empty />}</>;
-  return <div className={styles.view}>{children(query.data ?? {})}</div>;
+  if (query.isPending && query.data === undefined) return <div className={styles.loading} role="status">Loading…</div>;
+  if (query.isError && query.data === undefined) return <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} />;
+  const showError = query.isError && !query.isFetchNextPageError;
+  if (isEmpty) return <>{showError && <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} />}{empty ?? <Empty />}</>;
+  return <div className={styles.view}>{showError && <ErrorNotice error={query.error} retry={() => { void query.refetch(); }} />}{children(query.data ?? {})}</div>;
 }
 
 /** What to refocus when a dialog closes: the opener, or the menu trigger when the opener was a menu item that unmounts. */
@@ -68,7 +75,7 @@ export function Modal({ trigger, title, description, children, open, onOpenChang
   return <Dialog.Root open={isOpen} onOpenChange={setOpen}>{trigger && <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>}<Dialog.Portal><Dialog.Overlay className={styles.overlay} /><Dialog.Content className={styles.modal} onCloseAutoFocus={restoreFocus} {...(description ? {} : { 'aria-describedby': undefined })}><div className={styles.modalBody}><Dialog.Title>{title}</Dialog.Title>{description && <Dialog.Description className={styles.description}>{description}</Dialog.Description>}<InDialog.Provider value={{ close: () => setOpen(false) }}>{children}</InDialog.Provider></div><Dialog.Close className={styles.close} aria-label="Close dialog"><X size={18} aria-hidden="true" /></Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root>;
 }
 
-export function TabSet({ tabs, value, onValueChange, label = 'Workspace panels' }: { tabs: { label: string; content: ReactNode }[]; value?: string; onValueChange?: (value: string) => void; label?: string }) {
+export function TabSet({ tabs, value, onValueChange, label = 'Workspace panels' }: { tabs: { label: string; badge?: ReactNode; content: ReactNode }[]; value?: string; onValueChange?: (value: string) => void; label?: string }) {
   const key = tabs.map((tab) => tab.label).join('|');
   const preferences = useNativeResource('native_preferences_get');
   const persisted = text(object(object(preferences.data?.preferences ?? preferences.data).selected_tabs)[key]);
@@ -96,7 +103,7 @@ export function TabSet({ tabs, value, onValueChange, label = 'Workspace panels' 
       setSaveError(error);
     });
   };
-  return <Tabs.Root className={styles.tabSet} value={value ?? local} onValueChange={change}>{Boolean(saveError) && <ErrorNotice error={saveError} />}<Tabs.List className={styles.tabs} aria-label={label}>{tabs.map((tab) => <Tabs.Trigger key={tab.label} value={tab.label}>{tab.label}</Tabs.Trigger>)}</Tabs.List>{tabs.map((tab) => <Tabs.Content className={styles.tabContent} tabIndex={-1} key={tab.label} value={tab.label}>{tab.content}</Tabs.Content>)}</Tabs.Root>;
+  return <Tabs.Root className={styles.tabSet} value={value ?? local} onValueChange={change}>{Boolean(saveError) && <ErrorNotice error={saveError} />}<Tabs.List className={styles.tabs} aria-label={label}>{tabs.map((tab) => <Tabs.Trigger key={tab.label} value={tab.label}>{tab.label}{tab.badge}</Tabs.Trigger>)}</Tabs.List>{tabs.map((tab) => <Tabs.Content className={styles.tabContent} tabIndex={-1} key={tab.label} value={tab.label}>{tab.content}</Tabs.Content>)}</Tabs.Root>;
 }
 
 export interface Field {
@@ -121,17 +128,80 @@ export function FieldInput({ field, value, onChange, disabled = false }: { field
   return <div className={styles.field}><label htmlFor={inputId}>{field.label}{field.required && <span aria-hidden="true"> *</span>}</label>{field.type === 'checkbox' ? <input {...props} type="checkbox" checked={value === true || value === 1} onChange={(event) => onChange(event.target.checked)} /> : field.type === 'select' ? <select {...props} value={text(value)} onChange={(event) => onChange(event.target.value)}>{field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : field.type === 'textarea' || field.type === 'json' ? <textarea {...props} rows={field.type === 'json' ? 7 : 3} spellCheck={field.type !== 'json'} value={text(value)} onChange={(event) => onChange(event.target.value)} /> : <input {...props} type={field.type ?? 'text'} step={field.type === 'number' ? 'any' : undefined} min={field.min} max={field.max} value={text(value)} onChange={(event) => onChange(field.type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} />}{field.suggestions && <datalist id={`${inputId}-list`}>{field.suggestions.map((name) => <option key={name} value={name} />)}</datalist>}</div>;
 }
 
-export function CommandForm({ operation, fields, fixed = {}, submit = 'Save changes', onSuccess, confirm, children, mapPayload, danger = false }: { operation: string; fields: Field[]; fixed?: Payload; submit?: string; onSuccess?: (result: RecordData) => void; confirm?: string; children?: ReactNode; mapPayload?: (payload: Payload) => Payload; danger?: boolean }) {
+const fieldDefaults = (fields: Field[]): Payload => Object.fromEntries(fields.map((field) => [field.name, field.type === 'json' ? pretty(field.value ?? {}) : field.value ?? (field.type === 'checkbox' ? false : '')]));
+
+function resultRevision(result: RecordData): number | undefined {
+  const direct = result.revision;
+  if (typeof direct === 'number') return direct;
+  const nested = item(result).revision;
+  return typeof nested === 'number' ? nested : undefined;
+}
+
+export function CommandForm({ operation, fields, fixed = {}, submit = 'Save changes', onSuccess, confirm, children, mapPayload, danger = false, syncKey, draftKey, extraActions }: { operation: string; fields: Field[]; fixed?: Payload; submit?: string; onSuccess?: (result: RecordData) => void; confirm?: string; children?: ReactNode; mapPayload?: (payload: Payload) => Payload; danger?: boolean; syncKey?: string; draftKey?: string; extraActions?: ReactNode }) {
   const command = useCommand(operation);
   const dialog = useContext(InDialog);
-  const [values, setValues] = useState<Payload>(() => Object.fromEntries(fields.map((field) => [field.name, field.type === 'json' ? pretty(field.value ?? {}) : field.value ?? (field.type === 'checkbox' ? false : '')])));
+  const initialDraft = useRef(draftKey ? useInterface.getState().settingsDrafts[draftKey] : undefined);
+  const [values, setValues] = useState<Payload>(() => initialDraft.current ? { ...fieldDefaults(fields), ...initialDraft.current.values } : fieldDefaults(fields));
+  const [dirty, setDirty] = useState(() => Boolean(initialDraft.current));
+  const [remoteChanged, setRemoteChanged] = useState(() => Boolean(initialDraft.current && (initialDraft.current.remoteChanged || (syncKey !== undefined && initialDraft.current.baseSyncKey !== undefined && initialDraft.current.baseSyncKey !== syncKey))));
+  const lastSyncKey = useRef(syncKey);
+  const editVersion = useRef(0);
+  const frozenRevision = useRef<Json | undefined>(initialDraft.current?.baseRevision !== undefined ? initialDraft.current.baseRevision : fixed.expected_revision);
+  const seededRevision = useRef<number | undefined>(undefined);
+  const ownSavedRevision = useRef<number | undefined>(undefined);
+  const hasRevision = fixed.expected_revision !== undefined;
+  const syncUnchanged = syncKey !== undefined && syncKey === lastSyncKey.current;
+  // When syncKey is provided and this group's own content has not changed remotely (and no
+  // same-group conflict is unresolved), track the latest workspace revision unless we already
+  // seeded a newer one from our own save.
+  if (!dirty) {
+    if (seededRevision.current !== undefined) {
+      if (typeof fixed.expected_revision === 'number' && fixed.expected_revision >= seededRevision.current) {
+        seededRevision.current = undefined;
+        frozenRevision.current = fixed.expected_revision;
+      } else {
+        frozenRevision.current = seededRevision.current;
+      }
+    } else {
+      frozenRevision.current = fixed.expected_revision;
+    }
+  } else if (syncUnchanged && !remoteChanged && hasRevision) {
+    const incoming = fixed.expected_revision;
+    if (typeof incoming === 'number' && (typeof frozenRevision.current !== 'number' || incoming > frozenRevision.current)) {
+      frozenRevision.current = incoming;
+    }
+  }
+  useEffect(() => {
+    if (syncKey === undefined || syncKey === lastSyncKey.current) return;
+    lastSyncKey.current = syncKey;
+    if (ownSavedRevision.current !== undefined && fixed.expected_revision === ownSavedRevision.current) {
+      ownSavedRevision.current = undefined;
+      if (!dirty) setValues(fieldDefaults(fields));
+      setRemoteChanged(false);
+      return;
+    }
+    ownSavedRevision.current = undefined;
+    if (dirty) {
+      setRemoteChanged(true);
+      if (draftKey) {
+        const existing = useInterface.getState().settingsDrafts[draftKey];
+        if (existing) useInterface.getState().setSettingsDraft(draftKey, { ...existing, remoteChanged: true });
+      }
+    } else {
+      setValues(fieldDefaults(fields));
+      setRemoteChanged(false);
+    }
+  }, [syncKey, dirty, fixed.expected_revision, draftKey]);
   const [localError, setLocalError] = useState<unknown>();
   const [confirmed, setConfirmed] = useState(false);
-  const submitForm = (event: FormEvent): void => {
-    event.preventDefault();
+  const submitValues = (revisionOverride?: Json): void => {
+    if (command.isPending) return;
     setLocalError(undefined);
+    const submittedVersion = editVersion.current;
     try {
       const payload: Payload = { ...fixed };
+      const expectedRev = revisionOverride !== undefined ? revisionOverride : (frozenRevision.current ?? fixed.expected_revision);
+      if (hasRevision && expectedRev !== undefined) payload.expected_revision = expectedRev;
       for (const field of fields) {
         const value = values[field.name] ?? null;
         payload[field.name] = field.type === 'json' ? safeParse(text(value)) : value === '' && !field.required ? null : value;
@@ -141,11 +211,63 @@ export function CommandForm({ operation, fields, fixed = {}, submit = 'Save chan
         const { collection, id: entityId, expected_revision, ...data } = outgoing;
         outgoing = { collection: collection ?? '', ...(entityId ? { id: entityId } : {}), ...(expected_revision != null ? { expected_revision } : {}), data };
       }
-      command.mutate(outgoing, { onSuccess: (result) => { if (onSuccess) onSuccess(result); else dialog?.close(); } });
+      command.mutate(outgoing, {
+        onSuccess: (result) => {
+          if (editVersion.current === submittedVersion) {
+            setDirty(false);
+            if (draftKey) useInterface.getState().clearSettingsDraft(draftKey);
+          }
+          setRemoteChanged(false);
+          const nextRev = resultRevision(result);
+          if (nextRev !== undefined) {
+            seededRevision.current = nextRev;
+            frozenRevision.current = nextRev;
+            ownSavedRevision.current = nextRev;
+          } else {
+            seededRevision.current = undefined;
+            frozenRevision.current = fixed.expected_revision;
+            ownSavedRevision.current = undefined;
+          }
+          if (onSuccess) onSuccess(result);
+          else dialog?.close();
+        },
+      });
     } catch (error) { setLocalError(error); }
   };
-  const input = (field: Field) => <FieldInput key={field.name} field={field} value={values[field.name] ?? null} disabled={field.disabledWhen?.(values) ?? false} onChange={(value) => { setValues((current) => ({ ...current, [field.name]: value })); command.reset(); }} />;
-  return <form className={styles.form} onSubmit={submitForm}>{fields.filter((field) => !field.advanced).map(input)}{fields.some((field) => field.advanced) && <details className={styles.details}><summary>More options</summary><div className={styles.form}>{fields.filter((field) => field.advanced).map(input)}</div></details>}{children}{confirm && <label className={styles.check}><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} required />{confirm}</label>}{Boolean(command.error || localError) && <ErrorNotice error={command.error ?? localError} />}{command.isSuccess && <Notice>Saved.</Notice>}<button className={danger ? styles.dangerButton : dialog ? styles.primary : undefined} disabled={command.isPending || !nativeAvailable() || (!!confirm && !confirmed)} type="submit">{command.isPending ? 'Working…' : submit}</button></form>;
+  const submitForm = (event: FormEvent): void => {
+    event.preventDefault();
+    submitValues();
+  };
+  const reloadSaved = (): void => {
+    editVersion.current += 1;
+    seededRevision.current = undefined;
+    ownSavedRevision.current = undefined;
+    frozenRevision.current = fixed.expected_revision;
+    setValues(fieldDefaults(fields));
+    setDirty(false);
+    setRemoteChanged(false);
+    setLocalError(undefined);
+    if (draftKey) useInterface.getState().clearSettingsDraft(draftKey);
+    command.reset();
+  };
+  const input = (field: Field) => <FieldInput key={field.name} field={field} value={values[field.name] ?? null} disabled={command.isPending || (field.disabledWhen?.(values) ?? false)} onChange={(value) => {
+    editVersion.current += 1;
+    const next = { ...values, [field.name]: value };
+    setValues(next);
+    setDirty(true);
+    if (draftKey) {
+      const existing = useInterface.getState().settingsDrafts[draftKey];
+      useInterface.getState().setSettingsDraft(draftKey, {
+        values: next,
+        baseSyncKey: existing?.baseSyncKey ?? syncKey,
+        baseRevision: existing?.baseRevision ?? frozenRevision.current ?? fixed.expected_revision,
+        remoteChanged,
+      });
+    }
+    command.reset();
+  }} />;
+  const submitButton = <button className={danger ? styles.dangerButton : dialog ? styles.primary : undefined} disabled={command.isPending || !nativeAvailable() || (!!confirm && !confirmed)} type="submit">{command.isPending ? 'Working…' : submit}</button>;
+  return <form className={styles.form} onSubmit={submitForm}>{draftKey && dirty && <Badge tone="warning">Unsaved changes</Badge>}{remoteChanged && <Notice danger>These settings changed elsewhere. Your unsaved edits are kept.<Toolbar><button type="button" disabled={command.isPending} onClick={reloadSaved}>Use saved settings</button><button type="button" disabled={command.isPending || !nativeAvailable() || (!!confirm && !confirmed)} onClick={() => submitValues(fixed.expected_revision)}>Replace saved settings</button></Toolbar></Notice>}{fields.filter((field) => !field.advanced).map(input)}{fields.some((field) => field.advanced) && <details className={styles.details}><summary>More options</summary><div className={styles.form}>{fields.filter((field) => field.advanced).map(input)}</div></details>}{children}{confirm && <label className={styles.check}><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} required />{confirm}</label>}{Boolean(command.error || localError) && <ErrorNotice error={command.error ?? localError} retry={() => submitValues()} reload={syncKey !== undefined ? reloadSaved : undefined} />}{command.isSuccess && <Notice>Saved.</Notice>}{extraActions ? <Toolbar>{submitButton}{extraActions}</Toolbar> : submitButton}</form>;
 }
 export function CommandButton({ operation, payload = {}, children, danger = false, disabled = false, onSuccess }: { operation: string; payload?: Payload; children: ReactNode; danger?: boolean; disabled?: boolean; onSuccess?: (result: RecordData) => void }) {
   const command = useCommand(operation);

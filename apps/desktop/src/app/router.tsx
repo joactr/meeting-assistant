@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { Link, Outlet, createRootRoute, createRoute, createRouter, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, Outlet, createRootRoute, createRoute, createRouter, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Keyboard, Plus } from 'lucide-react';
 import { nativeAvailable, nativeRequest, subscribeEngine } from '../lib/bridge';
@@ -9,12 +9,14 @@ import { useNativeResource, useResource } from '../lib/queries';
 import { useInterface } from '../lib/ui-store';
 import { item, number, object, text, type RecordData } from '../lib/data';
 import { buttonClass, Details, ErrorNotice, Modal, Notice, Toolbar } from '../components/ui';
-import { LibraryPage, NewMeeting, StartNow } from '../features/library';
+import { LibraryPage, NewMeeting } from '../features/library';
 import { MeetingPage } from '../features/meeting';
+import { MeetingLocationContext, meetingLocation } from '../features/meeting-location';
 import { ProjectsPage } from '../features/projects';
-import { FollowupsPage, SearchPage } from '../features/knowledge';
+import { FollowupsPage, QuickFind, SearchPage } from '../features/knowledge';
+import { validateSearchParams } from '../lib/search-state';
 import { SettingsPage } from '../features/settings';
-import { GetStarted, useGetStarted } from '../features/providers';
+import { GetStarted, ModelDownloadBanner, useGetStarted } from '../features/providers';
 import styles from './shell.module.css';
 
 type QuitState = { phase: 'working' } | { phase: 'blocked'; result: RecordData } | { phase: 'error'; error: unknown } | null;
@@ -105,6 +107,7 @@ function Shell() {
   const shortcutsOpen = useInterface((state) => state.shortcutsOpen);
   const setShortcutsOpen = useInterface((state) => state.setShortcutsOpen);
   const [error, setError] = useState<unknown>();
+  const [quickFindOpen, setQuickFindOpen] = useState(false);
   const setup = useResource('setup.status');
   const [started, setStarted] = useGetStarted();
   const workspace = useResource('workspace.status');
@@ -127,22 +130,39 @@ function Shell() {
     }).then((unlisten) => { if (disposed) unlisten(); else cleanup = unlisten; });
     return () => { disposed = true; cleanup?.(); };
   }, []);
+  useBlocker({
+    shouldBlockFn: async ({ current, next }) => {
+      if (current.pathname === next.pathname) return false;
+      try {
+        await flushDrafts();
+        return false;
+      } catch (failure) {
+        setError(failure);
+        return true;
+      }
+    },
+    enableBeforeUnload: false,
+  });
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null;
       const editable = !!target?.closest('input,textarea,select,[contenteditable=true],[role=textbox]');
       const modifier = event.ctrlKey || event.metaKey;
-      if (modifier && event.key.toLowerCase() === 'k') { event.preventDefault(); void flushDrafts().then(() => navigate({ to: '/search' })).catch(setError); }
-      else if (modifier && event.key === ',') { event.preventDefault(); void flushDrafts().then(() => navigate({ to: '/settings' })).catch(setError); }
+      if (modifier && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (pathname === '/search') window.dispatchEvent(new Event('search-focus'));
+        else setQuickFindOpen(true);
+      }
+      else if (modifier && event.key === ',') { event.preventDefault(); void navigate({ to: '/settings' }); }
       else if (modifier && event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); window.dispatchEvent(new Event('meeting-save-minutes')); }
-      else if (!editable && modifier && event.shiftKey && event.key.toLowerCase() === 'm') { event.preventDefault(); const button = document.querySelector<HTMLButtonElement>('[data-testid="stop-meeting"], [data-testid="start-meeting"]'); if (button) button.click(); else document.querySelector<HTMLButtonElement>('[data-testid="start-now"]')?.click(); }
+      else if (!editable && modifier && event.shiftKey && event.key.toLowerCase() === 'm') { event.preventDefault(); if (document.querySelector('[data-testid="stop-meeting"]')) window.dispatchEvent(new Event('meeting-stop-request')); else { const button = document.querySelector<HTMLButtonElement>('[data-testid="start-meeting"], [data-testid="new-meeting"]'); button?.click(); } }
       else if (!editable && modifier && event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); window.dispatchEvent(new Event('meeting-mark-moment')); }
       else if (modifier && !event.shiftKey && event.key.toLowerCase() === 'f' && document.querySelector('[aria-label="Meeting transcript"]')) { event.preventDefault(); window.dispatchEvent(new Event('transcript-find')); }
       else if (!editable && event.key === '?') { event.preventDefault(); setShortcutsOpen(true); }
     };
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [navigate, setShortcutsOpen]);
+  }, [navigate, pathname, setShortcutsOpen]);
   const navigation = [
     { to: '/' as const, label: 'Library' },
     { to: '/projects' as const, label: 'Projects' },
@@ -150,35 +170,60 @@ function Shell() {
     { to: '/search' as const, label: 'Search' },
     { to: '/settings' as const, label: 'Settings' },
   ];
-  const followLink = (event: MouseEvent<HTMLAnchorElement>, to: '/' | '/projects' | '/followups' | '/search' | '/settings'): void => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    void flushDrafts().then(() => navigate({ to })).catch(setError);
-  };
   const captureMissing = nativeAvailable() && workspace.isSuccess && object(item(workspace.data).capabilities).capture !== true;
   const current = (to: string): boolean => to === '/' ? pathname === '/' || pathname.startsWith('/meeting/') : pathname === to || pathname.startsWith(to + '/');
   const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+';
   return <><a className="skip-link" href="#workspace-content">Skip to workspace</a><div className={styles.shell}>
     <header className={styles.bar}>
-      <Link className={styles.brand} to="/" onClick={(event) => followLink(event, '/')}>Meeting Assistant</Link>
-      <nav className={styles.nav} aria-label="Main navigation">{navigation.map((entry) => <Link key={entry.to} to={entry.to} onClick={(event) => followLink(event, entry.to)} className={`${styles.navLink} ${current(entry.to) ? styles.active : ''}`} aria-current={current(entry.to) ? 'page' : undefined}>{entry.label}</Link>)}</nav>
-      <div className={styles.actions}><button type="button" className={styles.iconButton} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><Keyboard size={18} aria-hidden="true" /></button><StartNow /><NewMeeting plain={pathname.startsWith('/meeting/')} trigger={<><Plus size={16} aria-hidden="true" /><span className={styles.collapsible}>New meeting</span></>} /></div>
+      <Link className={styles.brand} to="/">Meeting Assistant</Link>
+      <nav className={styles.nav} aria-label="Main navigation">{navigation.map((entry) => <Link key={entry.to} to={entry.to} className={`${styles.navLink} ${current(entry.to) ? styles.active : ''}`} aria-current={current(entry.to) ? 'page' : undefined}>{entry.label}</Link>)}</nav>
+      <div className={styles.actions}><button type="button" className={styles.iconButton} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><Keyboard size={18} aria-hidden="true" /></button><NewMeeting plain={pathname.startsWith('/meeting/')} trigger={<><Plus size={16} aria-hidden="true" /><span className={styles.collapsible}>New meeting</span></>} /></div>
     </header>
     {!nativeAvailable() && <div className={styles.banner} role="status">Recording, providers, files and playback need the desktop app.</div>}
     {captureMissing && <div className={styles.banner} role="status">Recording is unavailable because the capture host did not start.</div>}
     {setup.data?.asr_ready === false && <div className={styles.banner} role="status">Transcription isn't set up yet.<button type="button" onClick={() => setStarted(true)}>Set up transcription</button></div>}
+    <ModelDownloadBanner hidden={started} onOpen={() => setStarted(true)} className={styles.banner} />
     <GetStarted open={started} onOpenChange={setStarted} />
     {(workspace.isError || Boolean(error)) && <div className={styles.errors}>{workspace.isError && <ErrorNotice error={workspace.error} retry={() => { void workspace.refetch(); }} />}{Boolean(error) && <ErrorNotice error={error}><button type="button" onClick={() => setError(undefined)}>Dismiss</button></ErrorNotice>}</div>}
     <main id="workspace-content" className={styles.content} tabIndex={-1}><Outlet /></main>
-  </div><QuitGuard /><UpdatePrompt /><Modal open={shortcutsOpen} onOpenChange={setShortcutsOpen} title="Keyboard shortcuts"><h3>Anywhere</h3><dl><dt>Search</dt><dd><kbd>{mod}K</kbd></dd><dt>Start, stop, or start a new meeting</dt><dd><kbd>{mod}Shift+M</kbd></dd><dt>Settings</dt><dd><kbd>{mod}Comma</kbd></dd><dt>This list</dt><dd><kbd>?</kbd></dd></dl><h3>On a meeting page</h3><dl><dt>Mark the last line important</dt><dd><kbd>{mod}Shift+B</kbd></dd><dt>Find in transcript</dt><dd><kbd>{mod}F</kbd>, then Enter / Shift+Enter</dd><dt>Export this meeting</dt><dd><kbd>{mod}Shift+S</kbd></dd></dl><h3>In the transcript</h3><dl><dt>Edit a line</dt><dd>Double-click or Enter, Shift+Enter for a new line</dd><dt>Rename a speaker</dt><dd>Click their name</dd></dl></Modal></>;
+  </div><QuitGuard /><UpdatePrompt /><QuickFind open={quickFindOpen} onOpenChange={setQuickFindOpen} /><Modal open={shortcutsOpen} onOpenChange={setShortcutsOpen} title="Keyboard shortcuts"><div className={styles.shortcuts}><h3>Anywhere</h3><dl><dt>Quick find (or focus Search)</dt><dd><kbd>{mod}K</kbd></dd><dt>Start meeting, or ask to stop recording</dt><dd><kbd>{mod}Shift+M</kbd></dd><dt>Settings</dt><dd><kbd>{mod},</kbd></dd><dt>This list</dt><dd><kbd>?</kbd></dd></dl><h3>On a meeting page</h3><dl><dt>Mark the last line important</dt><dd><kbd>{mod}Shift+B</kbd></dd><dt>Find in transcript</dt><dd><kbd>{mod}F</kbd>, then Enter / Shift+Enter</dd><dt>Export this meeting</dt><dd><kbd>{mod}Shift+S</kbd></dd></dl><h3>In the transcript</h3><dl><dt>Edit a line</dt><dd>Double-click or Enter, Shift+Enter for a new line</dd><dt>Rename a speaker</dt><dd>Click their name</dd></dl></div></Modal></>;
 }
 
 const rootRoute = createRootRoute({ component: Shell });
 const libraryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: LibraryPage });
-const meetingRoute = createRoute({ getParentRoute: () => rootRoute, path: '/meeting/$meetingId', component: () => { const { meetingId } = meetingRoute.useParams(); return <MeetingPage meetingId={meetingId} />; } });
-const projectsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects', component: ProjectsPage });
+const meetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/meeting/$meetingId',
+  validateSearch: meetingLocation,
+  component: () => {
+    const { meetingId } = meetingRoute.useParams();
+    const location = meetingRoute.useSearch();
+    return <MeetingLocationContext.Provider value={location}>
+      <MeetingPage meetingId={meetingId} utteranceId={location.utterance} />
+    </MeetingLocationContext.Provider>;
+  },
+});
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects',
+  validateSearch: (search: Record<string, unknown>): { projectId?: string } => ({
+    ...(typeof search.projectId === 'string' && search.projectId ? { projectId: search.projectId } : {}),
+  }),
+  component: () => {
+    const { projectId } = projectsRoute.useSearch();
+    return <ProjectsPage initialProjectId={projectId} />;
+  },
+});
 const followupsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/followups', component: FollowupsPage });
-const searchRoute = createRoute({ getParentRoute: () => rootRoute, path: '/search', component: SearchPage });
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/search',
+  validateSearch: validateSearchParams,
+  component: () => {
+    const routeSearch = searchRoute.useSearch();
+    return <SearchPage routeSearch={routeSearch} />;
+  },
+});
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
 export const router = createRouter({ routeTree: rootRoute.addChildren([libraryRoute, meetingRoute, projectsRoute, followupsRoute, searchRoute, settingsRoute]), defaultPreload: 'intent' });
 declare module '@tanstack/react-router' { interface Register { router: typeof router; } }

@@ -78,3 +78,50 @@ it('bounds event-burst reads, catches the final revision and isolates foreign me
     Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
   }
 });
+
+it('invalidates meeting-scoped entity.list queries using nested filters.meeting_id', async () => {
+  Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const cleanup = await subscribeEngine(client);
+  const ownKey = ['engine', 'entity.list', { collection: 'timeline_gaps', filters: { meeting_id: 'meeting-one' } }];
+  const otherKey = ['engine', 'entity.list', { collection: 'timeline_gaps', filters: { meeting_id: 'meeting-two' } }];
+  client.setQueryData(ownKey, { items: [] });
+  client.setQueryData(otherKey, { items: [] });
+  let ownReads = 0;
+  let otherReads = 0;
+  const ownObserver = new QueryObserver(client, {
+    queryKey: ownKey,
+    staleTime: Infinity,
+    queryFn: async () => { ownReads += 1; return { items: [{ id: 'gap-1' }] }; },
+  });
+  const otherObserver = new QueryObserver(client, {
+    queryKey: otherKey,
+    staleTime: Infinity,
+    queryFn: async () => { otherReads += 1; return { items: [] }; },
+  });
+  const unsubOwn = ownObserver.subscribe(() => undefined);
+  const unsubOther = otherObserver.subscribe(() => undefined);
+  try {
+    nativeEvents.listener?.({
+      payload: {
+        protocol_version: 1,
+        seq: 1,
+        event_id: 'gap-event-1',
+        type: 'timeline_gaps.created',
+        meeting_id: 'meeting-one',
+        entity_id: 'gap-1',
+        revision: 1,
+        occurred_at_ms: 1000,
+        data: {},
+      },
+    });
+    await waitFor(() => expect(ownReads).toBe(1));
+    expect(otherReads).toBe(0);
+  } finally {
+    cleanup();
+    unsubOwn();
+    unsubOther();
+    client.clear();
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+  }
+});

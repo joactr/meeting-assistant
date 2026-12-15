@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { nativeAvailable, nativeRequest, request } from '../lib/bridge';
 import { useCommand, useResource } from '../lib/queries';
-import { date, id, item, items, label, object, revision, text, type RecordData } from '../lib/data';
+import { array, date, id, item, items, label, object, revision, text, type RecordData } from '../lib/data';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, ConfirmCommand, Details, EditResource, Empty, ErrorNotice, FieldInput, Modal, Notice, Panel, TabSet, Toolbar } from '../components/ui';
 import { SecureSecret } from './providers';
 import styles from './workspace.module.css';
@@ -30,12 +30,21 @@ export function CalendarSettings() {
   const events = useResource('calendar.events');
   const [authorized, setAuthorized] = useState<RecordData | null>(null);
   const [provider, setProvider] = useState('google');
-  return <><Panel title="Calendar"><Modal trigger={<button>Connect calendar…</button>} title="Connect calendar"><FieldInput field={{ name: 'provider', label: 'Provider', type: 'select', options: [{ value: 'google', label: 'Google Calendar' }, { value: 'microsoft', label: 'Microsoft Calendar' }] }} value={provider} onChange={(value) => setProvider(text(value))} /><AuthorizeCalendar provider={provider} onAuthorized={setAuthorized} />{authorized && <><Notice>Authorized. Choose calendars below.</Notice><CommandForm operation="calendar.connection.save" fixed={{ provider, secret_ref: authorized.secret_ref ?? item(authorized).secret_ref ?? '', client_id: authorized.client_id ?? '' }} fields={[{ name: 'client_id', label: 'Client ID', required: true }, { name: 'calendar_ids', label: 'Calendar IDs (JSON array)', type: 'json', value: [], required: true }, { name: 'timezone', label: 'Timezone', value: Intl.DateTimeFormat().resolvedOptions().timeZone, required: true }, { name: 'reminders_enabled', label: 'Reminders', type: 'checkbox', value: false }, { name: 'reminder_minutes', label: 'Minutes before event', type: 'number', value: 5, min: 0, max: 1440 }, { name: 'project_mapping', label: 'Project mapping (JSON)', type: 'json', value: {} }]} /></>}</Modal><AsyncView query={connections}>{(data) => items(data).length === 0 ? <Empty title="No calendars connected" /> : items(data).map((row) => <CalendarConnection key={id(row)} row={row} />)}</AsyncView></Panel><Panel title="Events" actions={<Modal trigger={<button>Add event</button>} title="Add event"><CommandForm operation="calendar.manual.save" mapPayload={(payload) => ({ ...payload, start: isoInstant(payload.start), end: isoInstant(payload.end), attendees: lines(payload.attendees) })} fields={[{ name: 'title', label: 'Title', required: true }, { name: 'start', label: 'Start', type: 'datetime-local', required: true }, { name: 'end', label: 'End', type: 'datetime-local', required: true }, { name: 'timezone', label: 'Timezone', value: Intl.DateTimeFormat().resolvedOptions().timeZone, required: true }, { name: 'attendees', label: 'Attendees (one email per line)', type: 'textarea' }, { name: 'series_id', label: 'Series ID (optional)' }]} submit="Save" /></Modal>}><AsyncView query={events}>{(data) => items(data).length === 0 ? <Empty title="No events" /> : items(data).map((event) => <article className={styles.listRow} key={id(event)}><div><strong>{label(event)}</strong><p>{date(event.start)}, {text(event.original_timezone)}</p>{event.cancelled === true && <Badge>Cancelled</Badge>}</div><PrepareEvent event={event} /></article>)}</AsyncView></Panel></>;
+  return <><Panel title="Calendar"><Modal trigger={<button>Connect calendar…</button>} title="Connect calendar"><FieldInput field={{ name: 'provider', label: 'Provider', type: 'select', options: [{ value: 'google', label: 'Google Calendar' }, { value: 'microsoft', label: 'Microsoft Calendar' }] }} value={provider} onChange={(value) => setProvider(text(value))} /><AuthorizeCalendar provider={provider} onAuthorized={setAuthorized} />{authorized && <><Notice>Authorized. Choose calendars below.</Notice><CommandForm operation="calendar.connection.save" fixed={{ provider, secret_ref: authorized.secret_ref ?? item(authorized).secret_ref ?? '', client_id: authorized.client_id ?? '' }} fields={[{ name: 'client_id', label: 'Client ID', required: true }, { name: 'calendar_ids', label: 'Calendar IDs (JSON array)', type: 'json', value: [], required: true }, { name: 'timezone', label: 'Timezone', value: Intl.DateTimeFormat().resolvedOptions().timeZone, required: true }, { name: 'reminders_enabled', label: 'Reminders', type: 'checkbox', value: false }, { name: 'reminder_minutes', label: 'Minutes before event', type: 'number', value: 5, min: 0, max: 1440 }, { name: 'project_mapping', label: 'Project mapping (JSON)', type: 'json', value: {} }]} /></>}</Modal><AsyncView query={connections}>{(data) => items(data).length === 0 ? <Empty title="No calendars connected" /> : items(data).map((row) => <CalendarConnection key={id(row)} row={row} />)}</AsyncView></Panel><Panel title="Events" actions={<Modal trigger={<button>Add event</button>} title="Add event"><CommandForm operation="calendar.manual.save" mapPayload={(payload) => ({ ...payload, start: isoInstant(payload.start), end: isoInstant(payload.end), attendees: lines(payload.attendees) })} fields={[{ name: 'title', label: 'Title', required: true }, { name: 'start', label: 'Start', type: 'datetime-local', required: true }, { name: 'end', label: 'End', type: 'datetime-local', required: true }, { name: 'timezone', label: 'Timezone', value: Intl.DateTimeFormat().resolvedOptions().timeZone, required: true }, { name: 'attendees', label: 'Attendees (one email per line)', type: 'textarea' }, { name: 'series_id', label: 'Series ID (optional)' }]} submit="Save" /></Modal>}><AsyncView query={events}>{(data) => items(data).length === 0 ? <Empty title="No events" /> : items(data).map((event) => <article className={styles.listRow} key={id(event)}><div><strong>{label(event)}</strong><p>{date(event.start)}, {text(event.original_timezone)}</p><SeriesMeetings event={event} />{event.cancelled === true && <Badge>Cancelled</Badge>}</div><PrepareEvent event={event} /></article>)}</AsyncView></Panel></>;
 }
 
 function CalendarConnection({ row }: { row: RecordData }) {
   const [calendars, setCalendars] = useState<RecordData | null>(null);
   return <article className={styles.actionRow}><div><strong>{text(row.provider)} calendar</strong><p>{row.enabled === false ? 'Disconnected' : 'Connected'}, {text(row.timezone)}</p><Details value={row} title="Details" /></div><Toolbar><CommandButton operation="calendar.calendars" payload={{ connection_id: id(row) }} onSuccess={setCalendars}>List calendars</CommandButton><CommandButton operation="calendar.sync" payload={{ connection_id: id(row) }}>Sync</CommandButton><EditResource operation="calendar.connection.save" row={row} label="Edit" fields={[{ name: 'provider', label: 'Provider', value: row.provider, required: true }, { name: 'client_id', label: 'Client ID', value: row.client_id }, { name: 'calendar_ids', label: 'Calendar IDs (JSON array)', type: 'json' }, { name: 'timezone', label: 'Timezone' }, { name: 'reminders_enabled', label: 'Reminders', type: 'checkbox' }, { name: 'reminder_minutes', label: 'Minutes before event', type: 'number', min: 0, max: 1440 }, { name: 'project_mapping', label: 'Project mapping (JSON)', type: 'json' }]} /><DisconnectConnection row={row} operation="calendar.connection.disconnect" /></Toolbar>{calendars && <Details value={calendars} title="Details" />}</article>;
+}
+
+export function SeriesMeetings({ event }: { event: RecordData }) {
+  const list = array(event.prior_meetings);
+  if (!list.length) return null;
+  return <div className={styles.taskMeta}>
+    <span>Previous in series</span>
+    {list.slice(0, 3).map((meeting) => <Link key={id(meeting)} className={styles.citation} to="/meeting/$meetingId" params={{ meetingId: id(meeting) }}>{label(meeting)}</Link>)}
+  </div>;
 }
 
 export function PrepareEvent({ event }: { event: RecordData }) {
@@ -45,7 +54,25 @@ export function PrepareEvent({ event }: { event: RecordData }) {
   const select = useMutation({ mutationFn: () => request('calendar.select', { id: id(event) }), onSuccess: setPreparation });
   const projects = useResource('projects.list');
   const projectOptions = [{ value: '', label: 'No project' }, ...items(projects.data).filter((project) => !project.archived_at).map((project) => ({ value: id(project), label: label(project) }))];
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button disabled={event.cancelled === true} onClick={() => select.mutate()}>Prepare meeting</button>} title="Prepare meeting">{select.isPending && <Notice>Loading…</Notice>}{select.error && <ErrorNotice error={select.error} retry={() => select.mutate()} />}{preparation && <><Details value={preparation} title="Details" /><CommandForm operation="meetings.create" fixed={object(preparation.draft)} fields={[{ name: 'title', label: 'Meeting title', value: object(preparation.draft).title ?? '', required: true }, { name: 'project_id', label: 'Project', type: 'select', options: projectOptions, value: object(preparation.draft).project_id ?? '' }]} submit="Create" onSuccess={(result) => { setOpen(false); void navigate({ to: '/meeting/$meetingId', params: { meetingId: id(item(result)) } }); }} /></>}</Modal>;
+  const draft = object(preparation?.draft);
+  return <Modal open={open} onOpenChange={setOpen} trigger={<button disabled={event.cancelled === true} onClick={() => select.mutate()}>Prepare meeting</button>} title="Prepare meeting">
+    {select.isPending && <Notice>Loading…</Notice>}
+    {select.error && <ErrorNotice error={select.error} retry={() => select.mutate()} />}
+    {preparation && <>
+      <SeriesMeetings event={preparation} />
+      <CommandForm
+        operation="meetings.create"
+        fixed={draft}
+        fields={[
+          { name: 'title', label: 'Meeting title', value: draft.title ?? label(event), required: true },
+          { name: 'project_id', label: 'Project', type: 'select', options: projectOptions, value: draft.project_id ?? '' },
+        ]}
+        submit="Create"
+        onSuccess={(result) => { setOpen(false); void navigate({ to: '/meeting/$meetingId', params: { meetingId: id(item(result)) } }); }}
+      />
+      <Details value={preparation} title="Details" />
+    </>}
+  </Modal>;
 }
 
 export function IntegrationSettings() {

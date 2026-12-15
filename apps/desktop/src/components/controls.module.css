@@ -231,6 +231,15 @@
   font-size: var(--text-sm);
 }
 
+.pickerError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-error);
+  font-size: var(--text-sm);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

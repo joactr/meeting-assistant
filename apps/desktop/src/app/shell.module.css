@@ -120,13 +120,16 @@
 
 /* Narrow windows: the nav keeps every destination visible; `?` still opens the shortcuts list. */
 @media (max-width: 60rem) {
-  .brand,
   .actions .iconButton {
     display: none;
   }
 }
 
 @media (max-width: 48rem) {
+  .brand {
+    display: none;
+  }
+
   .bar {
     gap: var(--space-md);
   }
@@ -152,4 +155,14 @@
 .iconButton:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.shortcuts {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.shortcuts dl {
+  grid-template-columns: min(16rem, 50%) minmax(0, 1fr);
+  align-items: baseline;
 }
