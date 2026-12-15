@@ -1,39 +1,37 @@
 # Meeting Assistant
 
-**Private meeting notes, transcribed on your own PC.** It records your microphone
-and the call audio, transcribes them locally, labels who spoke, and turns the
-conversation into actions, decisions and searchable notes that link back to the
-moment they were said. No bot joins your call, there is no account, and nothing
-is captured until you start recording. An open-source, local alternative to Otter.ai,
-Fireflies or Granola.
+[![Latest release](https://img.shields.io/github/v/release/joactr/meeting-assistant?style=flat&label=version&sort=date)](https://github.com/joactr/meeting-assistant/releases/latest)
+[![Total downloads of GitHub release assets](https://img.shields.io/github/downloads/joactr/meeting-assistant/total?style=flat&color=586574)](https://github.com/joactr/meeting-assistant/releases)
+
+**Transcribe calls on your PC and take notes alongside the conversation.**
+Search for a decision weeks later and jump straight to the line where it was made.
+No account required. No bot joins your call.
 
 **[Download for Windows](https://github.com/joactr/meeting-assistant/releases/latest)** · [Changelog](CHANGELOG.md) · [Privacy](docs/privacy.md) · [Troubleshooting](docs/troubleshooting.md)
+
+**Windows 11 x64 (beta).** [macOS and Linux](docs/platforms.md) are experimental and untested.
 
 <p align="center">
   <img src="docs/screenshots/demo.gif" alt="Planning a Friday gallery opening: read the transcript alongside notes, copy the recap, find the discussion about lift access and review what Ask AI would send." width="900">
 </p>
 
-> **Beta, Windows 11 x64.** The installer is not code-signed, so SmartScreen warns on
-> first launch: choose **More info → Run anyway**. Automatic update checks are off by
-> default; when enabled in Settings, later versions are offered inside the app and are
-> signature-checked before they install.
+## Get started
+
+1. **Install the app.** Download and run the file ending in `-setup.exe` from the [latest release](https://github.com/joactr/meeting-assistant/releases/latest). The installer is unsigned, so Windows SmartScreen may show a warning.
+2. **Choose a transcription model.** Start with the recommended model. Select **Review download…** to check the size and license, then download it. You can skip summaries.
+3. **Start your first meeting.** Open **New meeting**, check the audio sources and get everyone's permission before you select **Start recording**. To prepare an agenda first, choose **Create without recording**.
+
+**Using Teams, Zoom, Google Meet or Discord?** Select **Microphone and computer audio** to capture both sides of the call. Meeting Assistant records what plays through the selected Windows output device, including sounds from other apps. If you use a headset, make sure the call and Meeting Assistant use the same output.
 
 ## Highlights
 
-- **Runs on your machine.** Speech recognition runs locally on the CPU, or on an NVIDIA GPU with the optional CUDA pack (Whisper large-v3-turbo: an 8 s clip in 0.25 s on an RTX 4090, 7.8 s on CPU).
-- **Pick your model.** Whisper small, large-v3 and large-v3-turbo; Parakeet; Phonon-2.5 (25 languages, 156 MB); Cohere Transcribe 2 Nano (450M, 14 languages, 912 MB) and Cohere Transcribe 2 (14 languages, 4.3 GB) — Cohere runs on CPU or an NVIDIA GPU. Models download on demand, pinned to an exact revision, after you accept their license.
-- **Knows who spoke.** Microphone and system audio are captured separately (WASAPI loopback); optional pyannote diarization separates remote speakers. Speakers and text are editable, with revision history and undo.
-- **Actions with receipts.** Actions, decisions, risks and important moments each cite the transcript line they came from, and follow-ups are tracked across meetings. AI summaries and extraction use the LLM you choose: local Ollama, OpenRouter, or your own OpenAI, Anthropic, Gemini or Azure key. Cloud use is opt-in per destination.
-- **Resume from last meeting.** Before recording, review open actions, changed decisions and unanswered questions from the same calendar series, or choose a previous meeting yourself. Follow a source, close a task or add it to the agenda without asking an AI model.
-- **Minutes with version history.** **Make minutes** saves the result in one click. If you edited the minutes, regeneration lets you compare sections and keeps your edits by default. Undo a replacement or restore an earlier version.
-- **Take notes as you listen.** Scroll through the transcript without moving your notes. In a narrow window, open **Notes** beside the meeting tabs and press Esc to return to the same line.
-- **Find the original words.** Press Ctrl+K or search across transcripts, notes, actions and approved minutes. Enter searches locally. Open a match to jump to the line or block it came from.
-- **Ask a question.** Choose **Ask AI…** to see which transcript excerpts and which provider the app will use. You can cancel before anything is sent.
-- **Keep it yours.** Export Markdown, PDF or SRT; hash-verified backup and restore (restored backups disable new or redirected provider connections until re-saved in AI setup). Recording audio to disk is off by default.
+- **Follow the conversation.** Take notes beside the live transcript. Correct a name or a line of text and undo edits if needed.
+- **Find what was said.** Press Ctrl+K to search transcripts, notes, tasks and approved minutes. Open a result to jump to its source.
+- **Pick up where you left off.** Bring open tasks and unanswered questions from the last meeting into the next agenda.
+- **Write up the meeting.** Generate a summary, check action items against the transcript and compare new minutes with your edits.
+- **Share your notes.** Copy a recap or export to Markdown, PDF or SRT.
 
 ## A meeting from start to finish
-
-You can set up local transcription without choosing a provider for summaries. When you create a meeting, check the audio sources or choose **Create without recording** to prepare your agenda first.
 
 | Local transcription setup | New meeting |
 |---|---|
@@ -57,106 +55,27 @@ You can set up local transcription without choosing a provider for summaries. Wh
 
 The screenshots and demo use a fictional gallery team. No real meetings were recorded.
 
-## Architecture
+## Privacy
 
-```mermaid
-flowchart LR
-  UI["React UI<br/>apps/desktop"] -->|Tauri IPC| Host["Native host (Rust)<br/>capture · DSP · Opus · supervisor"]
-  Host -->|authenticated local HTTP| Engine["Engine (Python)<br/>domain · SQLite · jobs"]
-  Engine --> Workers["Isolated workers<br/>Whisper CPU/CUDA · Phonon · Cohere · sherpa · pyannote · embeddings"]
-  Engine --> Providers["Optional cloud providers<br/>consent-gated"]
-```
+- You decide when recording starts. The app never joins a call on its own.
+- Transcripts and notes stay on your PC by default. The app only keeps the audio if you turn that on.
+- Local transcription and search run on your PC. You choose which cloud providers, if any, can receive meeting data.
+- **Ask AI…** shows the provider and transcript excerpts before you send them. You can revoke permission in **Settings → Privacy & data**.
 
-- `engine/`: Python 3.12 engine, SQLite with migrations, command registry and HTTP transport.
-- `crates/`: audio backends (WASAPI; experimental CoreAudio and PipeWire), SpeexDSP and Silero VAD, Opus media, worker protocol.
-- `apps/desktop/`: React with TanStack Query, plus the Tauri 2 host.
-- `workers/`: independently locked, frozen inference workers.
-- `engine/contracts/`: OpenAPI, JSON Schema, TypeScript and Rust types generated from the engine.
-- `engine/prompts/`, `engine/catalog/`: versioned prompt templates and model/runtime manifests.
+## FAQ
 
-## Platform status
+**Do I need a GPU?** No. Transcription runs on your CPU. An optional NVIDIA GPU pack can speed up Whisper and Cohere models.
 
-| Platform | Status | Intended system-audio backend |
-|---|---|---|
-| Windows 11 x86-64 | Primary verification target; see recorded acceptance evidence | WASAPI shared-mode loopback |
-| macOS 15+ arm64/x86-64 | **Experimental and untested** | ScreenCaptureKit audio and CoreAudio microphone |
-| Ubuntu 24.04 x86-64 | **Experimental and untested** | PipeWire monitor nodes |
+**Can I use it offline?** Yes. Download a local model and its runtime first. You can then transcribe, take notes and search without an internet connection. Cloud features still need a connection.
 
-macOS and Linux cannot currently be tested by the maintainer in this environment.
-Source presence or successful compilation is not a guarantee of capture,
-permissions, playback, packaging or update behavior on those systems.
+**Do I need a paid API key?** No. Local transcription and search need no key. For summaries and questions, you can run a local model with Ollama or connect a cloud provider that may charge for use.
 
-## Development
+**Where are my meetings stored?** In Windows File Explorer, paste `%LOCALAPPDATA%\io.github.joactr.meeting-assistant` into the address bar. The installed app stores transcripts and notes in `workspace.sqlite3` and any saved audio in `media`.
 
-Required toolchains are pinned in `engine/.python-version`,
-`apps/desktop/.node-version` (`apps/desktop/.nvmrc`, Node 24.x via `engines`),
-and `rust-toolchain.toml`. Install Python 3.12.10, Node 24.22.1, Rust 1.94.0, uv 0.13.5
-and just 1.59.0. `just bootstrap` installs dependencies and provisions Playwright's
-Chromium binary for `just smoke`. Windows native builds additionally require Visual
-Studio C++ build tools and WebView2. Native codec SDK prerequisites are documented in
-[platform setup](docs/platforms.md).
+[Architecture](docs/architecture.md) · [MIT license](LICENSE)
 
-```text
-just bootstrap
-just dev
-```
-
-The engine is a Python package under `engine/meeting_assistant`; the React
-application is in `apps/desktop`; the Tauri host and native audio/media crates
-are separate from engine business logic. Workspaces use application-data
-locations, never an implicit database in the current working directory.
-
-## Verification
-
-```text
-just check
-just test
-just smoke
-just build
-just package
-just release-check
-```
-
-These commands propagate failures. `smoke` exercises a real local engine,
-native deterministic file-source processing, and the actual browser surface.
-It does not replace real microphone/system capture, credentialed provider,
-installed-desktop, OAuth or signed-upgrade acceptance. Command receipts are
-written under ignored `artifacts/`; missing acceptance evidence is not a pass.
-
-## Privacy and inference
-
-Capture always needs an explicit Start. Retained recording is separately
-opt-in and off by default; recording off must not create an audio crash journal.
-Optional AI, embeddings and diarization must not prevent basic notebook use.
-The selected ASR must be ready before capture transcription starts; no silent
-provider switch is permitted.
-
-Large models and inference runtimes require explicit acquisition. An empty
-installation is not offline-inference-ready. Connections use user-provided
-credentials and declared destinations; no project-operated inference account
-or company gateway is required. Listing models from a remote provider, cloud
-processing, delivery and automatic update checks each require explicit consent
-(update checks are off by default). Read [privacy](docs/privacy.md) before
-using real meeting data.
-
-Source and identity-less developer builds can explicitly install a first-party
-worker into a private, workspace/model-scoped native-code registry. This is a
-separate developer action, not an unsigned official catalog or an executable
-model import. See [Windows developer setup](docs/providers.md#windows-developer-worker-setup).
-It does not make an empty installation ready or satisfy signed-release gates.
-
-## Distribution
-
-Windows releases are published on [GitHub Releases](https://github.com/joactr/meeting-assistant/releases)
-with `just release-local <version>` (see [releases](docs/releases.md)). Runtime
-pack descriptors are Ed25519-signed, model files are SHA-256 pinned, and app
-updates are signed with the Tauri updater key. The installer itself has no
-Authenticode signature.
-
-Original application source uses MIT. Dependencies, codecs and model weights
-retain their own licenses; see the generated artifact inventories.
-
-## Model credits
+<details>
+<summary>Model credits and runtime licenses</summary>
 
 No model weights ship in the installer. Each model is downloaded on request,
 pinned to an exact revision, after you accept its license.
@@ -183,10 +102,4 @@ GPU Whisper pack also contains NVIDIA cuBLAS, cuDNN and NVRTC under NVIDIA's own
 license terms, included in the pack; those files are not MIT. The optional
 Azure Speech pack uses Microsoft's Speech SDK license.
 
-## Accuracy
-
-Transcripts, speaker labels, summaries, actions and answers are produced by
-machine-learning models and can be wrong, incomplete or attributed to the wrong
-person. Check them against the source audio before relying on them, and do not
-use them as the sole basis for legal, medical, employment or financial
-decisions. The software is provided "as is", without warranty (see `LICENSE`).
+</details>

@@ -1,5 +1,20 @@
 # Architecture and ownership
 
+```mermaid
+flowchart LR
+  UI["React UI<br/>apps/desktop"] -->|Tauri IPC| Host["Native host (Rust)<br/>capture · DSP · Opus · supervisor"]
+  Host -->|authenticated local HTTP| Engine["Engine (Python)<br/>domain · SQLite · jobs"]
+  Engine --> Workers["Isolated workers<br/>Whisper CPU/CUDA · Phonon · Cohere · sherpa · pyannote · embeddings"]
+  Engine --> Providers["Optional cloud providers<br/>consent-gated"]
+```
+
+- `engine/`: Python 3.12 engine, SQLite with migrations, command registry and HTTP transport.
+- `crates/`: audio backends (WASAPI; experimental CoreAudio and PipeWire), SpeexDSP and Silero VAD, Opus media, worker protocol.
+- `apps/desktop/`: React with TanStack Query, plus the Tauri 2 host.
+- `workers/`: independently locked, frozen inference workers.
+- `engine/contracts/`: OpenAPI, JSON Schema, TypeScript and Rust types generated from the engine.
+- `engine/prompts/`, `engine/catalog/`: versioned prompt templates and model/runtime manifests.
+
 The desktop is a React application inside Tauri. Typed commands cross the native
 bridge; the WebView never receives engine tokens or provider credentials.
 The native host launches the bundled lightweight Python engine, supplies a
