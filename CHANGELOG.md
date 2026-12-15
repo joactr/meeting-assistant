@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0-rc.1]
+
 ### Added
 - **Resume from last meeting** shows open actions, decision changes and unanswered questions with their sources. Use the calendar series or pick a previous meeting, mark tasks done or add items to the agenda once.
 - Regenerating minutes offers a section-by-section comparison when there are manual edits. Keep edits by default, undo changes or restore a saved version.
@@ -24,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Splitting a transcript line uses a cursor position and a readable time.
 
 ### Changed
+- The Windows installer now has a stable direct link. Optional runtime packs download from [a separate repository](https://github.com/joactr/meeting-assistant-runtimes). Existing installations and signed catalogs remain valid.
 - **Automatic update checks are now opt-in by default.** Fresh installations keep automatic update checks disabled until enabled in Settings.
 - **Listing remote models now requires explicit consent.** Choosing **List models** in AI setup asks for confirmation before contacting a remote provider endpoint.
 - **Backup restore connection policy.** After restoring a backup, provider connections that are new or whose destination changed are disabled until re-saved in AI setup; restoring your own backup on the same machine keeps unchanged connections working.

@@ -57,11 +57,14 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
         ),
     )
     service.model_runtime = runtime
+    publisher = release.get("publisher", {})
     catalog = CatalogService(
         resource_root() / "engine" / "catalog",
         workspace.root / "inference",
         service.registry.client,
         public_key=public_key,
+        app_repository=publisher.get("repository"),
+        runtime_repository=publisher.get("runtime_repository"),
         loaded_artifacts=runtime.loaded_artifacts,
     )
 

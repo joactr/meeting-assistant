@@ -3,9 +3,8 @@
 Bumps the app version, rebuilds and signs only runtime packs whose worker source,
 lock, protocol or packaging inputs changed (unchanged packs keep pointing at their
 earlier release), packages the updater-signed installer, writes latest.json,
-commits, tags, pushes and publishes a GitHub release. The release is published as
-"latest" (not a pre-release) because the in-app updater reads
-releases/latest/download/latest.json.
+commits, tags, pushes and publishes the runtime packs before the app. Release
+candidates stay off the default releases/latest/download/latest.json feed.
 
 Keys live outside the repo in MEETING_RELEASE_KEYS (default ~/.meeting-assistant-release):
 catalog-signing-key.pem (runtime catalogs) and updater.key (Tauri updater, no password).
@@ -171,7 +170,7 @@ def _archive_sha256(folder: Path) -> str:
     return combined.hexdigest()
 
 
-def _load_resume_state(version: str) -> dict[str, object] | None:
+def _load_resume_state(version: str, runtime_repo: str) -> dict[str, object] | None:
     state_path = STAGE / STATE_FILE
     if not state_path.is_file():
         return None
@@ -179,13 +178,18 @@ def _load_resume_state(version: str) -> dict[str, object] | None:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(state, dict) or state.get("version") != version:
+    if (
+        not isinstance(state, dict)
+        or state.get("version") != version
+        or state.get("runtime_repository") != runtime_repo
+    ):
         return None
     return state
 
 
 def _save_resume_state(
     version: str,
+    runtime_repo: str,
     families: list[str],
     packs: dict[str, dict[str, str]],
     inputs: dict[str, dict[str, str]],
@@ -195,6 +199,7 @@ def _save_resume_state(
     payload = {
         "schema_version": 1,
         "version": version,
+        "runtime_repository": runtime_repo,
         "families": families,
         "inputs": inputs,
         "packs": packs,
@@ -234,6 +239,7 @@ def _ensure_built_pack(
     family: str,
     version: str,
     *,
+    runtime_repo: str,
     resume_state: dict[str, object] | None,
     current_inputs: dict[str, str],
 ) -> tuple[Path, str]:
@@ -267,6 +273,8 @@ def _ensure_built_pack(
         str(output),
         "--version",
         version,
+        "--repository",
+        runtime_repo,
     )
     actual_sha256 = _archive_sha256(folder)
     return folder, actual_sha256
@@ -297,10 +305,11 @@ def _validate_review(review: Path, folder_name: str, actual_sha256: str) -> None
         )
 
 
-def build_pack(family: str, version: str) -> Path:
+def build_pack(family: str, version: str, *, runtime_repo: str | None = None) -> Path:
+    repo = runtime_repo or release.runtime_repository(release_config())
     current_inputs = build_inputs(family, worker_python=_worker_python_version(family))
     folder, actual_sha256 = _ensure_built_pack(
-        family, version, resume_state=None, current_inputs=current_inputs
+        family, version, runtime_repo=repo, resume_state=None, current_inputs=current_inputs
     )
     catalog = folder / f"{folder.name}.catalog.json"
     review = AUDITS / f"{catalog.name}.review.json"
@@ -322,13 +331,33 @@ def finalize_pack(family: str, folder: Path, review: Path) -> None:
     shutil.copyfile(catalog, RUNTIMES / f"{family}-{PLATFORM}.json")
 
 
+def _collect_pack_assets(packs: list[Path]) -> dict[str, Path]:
+    by_name: dict[str, Path] = {}
+    for folder in packs:
+        for source in sorted(folder.iterdir()):
+            if not source.is_file():
+                continue
+            if source.suffix == ".zip" or source.name.endswith("catalog.json"):
+                name = release.canonical_asset_name(source.name)
+                if name in by_name:
+                    raise GateError(f"Duplicate runtime asset name: {name}")
+                by_name[name] = source
+    return by_name
+
+
 def main(version: str | None) -> None:
     config = release_config()
-    old, repository = config["version"], config["publisher"]["repository"]
+    old = config["version"]
+    repository = config["publisher"]["repository"]
+    runtime_repo = release.runtime_repository(config)
+    if not re.fullmatch(release.REPO_PATTERN, repository):
+        raise GateError("publisher.repository must be a valid GitHub owner/repository")
+    if not re.fullmatch(release.REPO_PATTERN, runtime_repo):
+        raise GateError("publisher.runtime_repository must be a valid GitHub owner/repository")
+    if runtime_repo == repository:
+        raise GateError("publisher.runtime_repository must be separate from publisher.repository")
     if not version or not re.fullmatch(r"\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?", version):
-        raise GateError("Usage: run.py release-local X.Y.Z[-beta.N]")
-    if version == old:
-        raise GateError(f"release.toml is already {old}; pass the next version")
+        raise GateError("Usage: run.py release-local X.Y.Z[-beta.N|-rc.N]")
     for key in ("catalog-signing-key.pem", "updater.key"):
         if not (KEYS / key).is_file():
             raise GateError(f"Missing release key {KEYS / key}")
@@ -336,12 +365,14 @@ def main(version: str | None) -> None:
         raise GateError("Release from a clean main checkout")
     if git("ls-remote", "--tags", "origin", f"v{version}"):
         raise GateError(f"Tag v{version} already exists on origin")
+    if git("tag", "--list", f"v{version}"):
+        raise GateError(f"Local tag v{version} already exists")
     token = github_token()
-
+    runtime_token = os.environ.get("GH_RUNTIME_RELEASE_TOKEN") or token
     families = changed_families()
     print(f"Runtime packs to rebuild: {families or 'none'}", flush=True)
 
-    resume_state = _load_resume_state(version)
+    resume_state = _load_resume_state(version, runtime_repo)
     if resume_state is None:
         shutil.rmtree(STAGE, ignore_errors=True)
 
@@ -356,11 +387,12 @@ def main(version: str | None) -> None:
         folder, actual_sha256 = _ensure_built_pack(
             family,
             version,
+            runtime_repo=runtime_repo,
             resume_state=resume_state,
             current_inputs=current_inputs[family],
         )
         persisted_packs[family] = {"folder": folder.name, "sha256": actual_sha256}
-        _save_resume_state(version, families, persisted_packs, current_inputs)
+        _save_resume_state(version, runtime_repo, families, persisted_packs, current_inputs)
         catalog = folder / f"{folder.name}.catalog.json"
         review = AUDITS / f"{catalog.name}.review.json"
         try:
@@ -380,7 +412,8 @@ def main(version: str | None) -> None:
                 "remove artifacts/release-local and rerun."
             )
 
-    bump(old, version)
+    if version != old:
+        bump(old, version)
     packs: list[Path] = []
     for family, folder, _expected_sha256, review in built_packs:
         finalize_pack(family, folder, review)
@@ -392,57 +425,33 @@ def main(version: str | None) -> None:
     package()
     py(str(ROOT / "tooling/release.py"), "manifest")
 
-    assets = STAGE / "assets"
-    shutil.rmtree(assets, ignore_errors=True)
-    assets.mkdir(parents=True)
-    installer = next(p for p in release.packaged_files() if p.suffix == ".exe")
-    sources = [installer, installer.with_name(installer.name + ".sig")]
-    sources += [release.OUTPUT / "latest.json", release.OUTPUT / "THIRD_PARTY_NOTICES.txt"]
-    sources += [p for folder in packs for p in folder.iterdir() if p.suffix in {".zip", ".json"}]
-    for source in sources:
-        if source.name != "review.json":
-            shutil.copyfile(source, assets / release.canonical_asset_name(source.name))
-    (assets / "SHA256SUMS.txt").write_text(
-        "".join(f"{release.digest(p)}  {p.name}\n" for p in sorted(assets.iterdir())),
-        encoding="utf-8",
-    )
+    assets = publish.collect_release_assets(write_checksums=True)
+    if set(assets) != {release.WINDOWS_INSTALLER_ASSET, "latest.json", "SHA256SUMS.txt"}:
+        raise GateError("Expected exactly one Windows installer, the updater feed and checksums")
+    runtime_assets = _collect_pack_assets(packs)
 
-    git("add", "-A")
-    git("commit", "-m", f"Release {version}")
+    if git("status", "--porcelain"):
+        git("add", "-A")
+        git("commit", "-m", f"Release {version}")
     git("tag", f"v{version}")
     run("git", "push", "origin", "main", f"v{version}")
 
-    reused = sorted(
-        p.name.removesuffix(f"-{PLATFORM}.json")
-        for p in RUNTIMES.glob(f"*-{PLATFORM}.json")
-        if p.name.removesuffix(f"-{PLATFORM}.json") not in families
-    )
-    notes = (
-        f"Meeting Assistant {version} for Windows x64.\n\n"
-        "Existing installs update in-app (signed updater payload). New installs: run the "
-        "`-setup.exe`; it is not Authenticode-signed, so SmartScreen shows *More info → Run anyway*.\n\n"
-        f"Runtime packs rebuilt in this release: {', '.join(families) or 'none'}. "
-        f"Reused from earlier releases: {', '.join(reused)}.\n"
-    )
-    github = publish.GitHub(repository, token)
-    draft = github.json(
-        "releases",
-        method="POST",
-        value={
-            "tag_name": f"v{version}",
-            "name": f"Meeting Assistant {version}",
-            "body": notes,
-            "draft": True,
-        },
-    )
-    for asset in sorted(assets.iterdir()):
-        print(f"Uploading {asset.name}", flush=True)
-        github.upload(draft["id"], asset)
-    github.json(
-        f"releases/{draft['id']}",
-        method="PATCH",
-        value={"draft": False, "prerelease": False, "make_latest": "true"},
-    )
+    try:
+        publish.distribute(
+            publish.GitHub(repository, token),
+            publish.GitHub(runtime_repo, runtime_token),
+            version,
+            assets,
+            runtime_assets,
+            publish=True,
+        )
+    except RuntimeError as exc:
+        raise GateError(str(exc)) from exc
+
+    if release.is_rc_version(version):
+        print(f"Published prerelease v{version} (not marked latest; beta installs stay on beta)")
+        return
+
     feed = f"https://github.com/{repository}/releases/latest/download/latest.json"
     for _ in range(10):  # the latest redirect can lag publication briefly
         with urllib.request.urlopen(feed, timeout=60) as response:

@@ -17,9 +17,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 def finalize(catalog: Path, audit_path: Path, signing_key: Path) -> None:
     root = Path(__file__).resolve().parents[1]
     config = tomllib.loads((root / "release.toml").read_text(encoding="utf-8"))
-    repository = config["publisher"]["repository"]
+    repository = config["publisher"]["runtime_repository"]
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
-        raise ValueError("Configure the actual public publisher repository")
+        raise ValueError("Configure the public runtime repository")
     descriptor = json.loads(catalog.read_text(encoding="utf-8"))
     files = descriptor.get("files", [])
     if descriptor.get("role") != "runtime" or not files:

@@ -58,7 +58,12 @@ jobs:
         run: |
           import json, pathlib, platform, subprocess, sys, tomllib
           subprocess.run([sys.executable, '-m', 'pip', 'install', 'uv==0.13.5'], check=True)
-          version = tomllib.loads(pathlib.Path('release.toml').read_text(encoding='utf-8'))['version']
+          config = tomllib.loads(pathlib.Path('release.toml').read_text(encoding='utf-8'))
+          version = config['version']
+          publisher = config.get('publisher', {})
+          runtime_repo = publisher.get('runtime_repository', '')
+          if not runtime_repo or runtime_repo == publisher.get('repository'):
+              raise SystemExit('Configure a separate publisher.runtime_repository in release.toml')
           system = {'Windows': 'windows', 'Darwin': 'macos', 'Linux': 'linux'}[platform.system()]
           architecture = {'AMD64': 'x86_64', 'x86_64': 'x86_64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}[platform.machine()]
           target = system + '-' + architecture
@@ -68,7 +73,23 @@ jobs:
                   print(f'{family} unavailable on {target}: ' + entry['unsupported_platforms'][target])
                   continue
               subprocess.run(
-                  ['uv', 'run', '--project', 'engine', '--frozen', 'python', 'workers/build.py', family, '--accept-runtime-license', '--version', version, '--output', 'artifacts/runtimes'],
+                  [
+                      'uv',
+                      'run',
+                      '--project',
+                      'engine',
+                      '--frozen',
+                      'python',
+                      'workers/build.py',
+                      family,
+                      '--accept-runtime-license',
+                      '--version',
+                      version,
+                      '--repository',
+                      runtime_repo,
+                      '--output',
+                      'artifacts/runtimes',
+                  ],
                   check=True,
               )
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -242,6 +263,7 @@ jobs:
       - name: Verify and assemble draft without overwriting assets
         env:
           GH_RELEASE_TOKEN: ${{ github.token }}
+          GH_RUNTIME_RELEASE_TOKEN: ${{ secrets.GH_RUNTIME_RELEASE_TOKEN }}
           PUBLISH_RELEASE: ${{ inputs.publish }}
         shell: python
         run: |

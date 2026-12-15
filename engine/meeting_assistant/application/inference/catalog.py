@@ -130,10 +130,14 @@ class CatalogService:
         client: httpx.AsyncClient,
         *,
         public_key: bytes | None = None,
+        app_repository: str | None = None,
+        runtime_repository: str | None = None,
         loaded_artifacts: Callable[[], set[str]] | None = None,
     ) -> None:
         self.catalog_root, self.install_root, self.client = catalog_root, install_root, client
         self.public_key = public_key
+        self.app_repository = app_repository
+        self.runtime_repository = runtime_repository
         self.loaded_artifacts: Callable[[], set[str]] = loaded_artifacts or (lambda: set[str]())
         # Staging left behind by installs that already completed (older runtime installs).
         for staged in install_root.glob(".parts/*/*"):
@@ -170,6 +174,16 @@ class CatalogService:
         if len(found) != 1:
             raise ProviderError("model_missing", "Reviewed catalog entry was not found")
         return found[0]
+
+    def _download_url(self, entry: dict[str, Any], item: dict[str, Any]) -> str:
+        # Legacy signatures cover the original URL. Only change transport, never
+        # the descriptor persisted for verification when the worker is loaded.
+        url: str = item["url"]
+        if entry["role"] == "runtime" and self.app_repository and self.runtime_repository:
+            asset = f"releases/download/v{entry['revision']}/{item['path']}"
+            if url == f"https://github.com/{self.app_repository}/{asset}":
+                return f"https://github.com/{self.runtime_repository}/{asset}"
+        return url
 
     async def _response(self, url: str, headers: dict[str, str]) -> httpx.Response:
         current = url
@@ -396,6 +410,25 @@ class CatalogService:
             accepted_terms=accepted_terms,
             token=token,
         )
+        if entry["role"] == "runtime":
+            if self.public_key is None or not entry.get("signature"):
+                raise ProviderError(
+                    "permission",
+                    "Executable runtime requires an embedded catalog public key and detached signature",
+                )
+            signed = json.dumps(
+                {k: v for k, v in entry.items() if k != "signature"},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+            try:
+                Ed25519PublicKey.from_public_bytes(self.public_key).verify(
+                    base64.b64decode(entry["signature"]), signed
+                )
+            except Exception:
+                raise ProviderError(
+                    "permission", "Runtime catalog signature verification failed"
+                ) from None
         files = entry["files"]
         destination = self.install_root / identity / entry["revision"]
         if str(destination) in self.loaded_artifacts():
@@ -438,7 +471,7 @@ class CatalogService:
                 part.unlink(missing_ok=True)
                 raise ProviderError("invalid_output", "Partial artifact exceeds reviewed byte size")
             if size < item["bytes"]:
-                response = await self._response(item["url"], headers)
+                response = await self._response(self._download_url(entry, item), headers)
                 try:
                     if response.status_code in {401, 403}:
                         raise ProviderError(
@@ -519,24 +552,6 @@ class CatalogService:
             json.dumps(resolved_entry, indent=2), encoding="utf-8"
         )
         if entry["role"] == "runtime":
-            if self.public_key is None or not entry.get("signature"):
-                raise ProviderError(
-                    "permission",
-                    "Executable runtime requires an embedded catalog public key and detached signature",
-                )
-            signed = json.dumps(
-                {k: v for k, v in entry.items() if k != "signature"},
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-            try:
-                Ed25519PublicKey.from_public_bytes(self.public_key).verify(
-                    base64.b64decode(entry["signature"]), signed
-                )
-            except Exception:
-                raise ProviderError(
-                    "permission", "Runtime catalog signature verification failed"
-                ) from None
             archive = staging / safe_member(resolved[0]["path"])
             if len(resolved) > 1:
                 combined = staging / "archive.zip"

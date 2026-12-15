@@ -19,15 +19,20 @@ without it, it builds a plain developer installer. Without
 warns) but update payloads are still minisign-verified by the app. `just release-check`
 still rejects an unsigned installer; this mode does not satisfy official release acceptance.
 
-**One-command local release (Windows):** `just release-local 1.0.0-beta.2` (or `python tooling/run.py release-local VERSION`)
-bumps the app version, rebuilds and catalog-signs only runtime packs whose
+**One-command local release (Windows):** `just release-local VERSION` (or
+`python tooling/run.py release-local VERSION`) publishes a release, not a preview.
+Use `python tooling/run.py package` for a local build with no publication.
+The release command accepts a prepared, untagged version on clean `main` or
+bumps the app version. It rebuilds and catalog-signs only runtime packs whose
 `worker.py`, `uv.lock`, worker protocol, packaging scripts (`workers/build.py`,
 `workers/notices.py`), source descriptor or worker interpreter differ from the
-hashes in their signed descriptor (unchanged packs keep their earlier release URLs,
-so never delete old release assets), packages the updater-signed installer, writes
-`latest.json`, commits, tags, pushes and publishes the GitHub release as "latest"
-after all assets are uploaded and byte-verified. It needs a clean `main`, a GitHub
-credential in git's credential helper, `catalog-signing-key.pem` plus `updater.key`
+hashes in their signed descriptor. Incomplete historical build metadata requires
+a rebuild. It packages the updater-signed installer, writes `latest.json`, commits
+changes, tags, pushes and publishes verified assets. `X.Y.Z-rc.N` is published
+as a **prerelease**, so it never replaces the public download or updater feed.
+The command needs a clean `main`, write access to both repositories (git
+credential helper, or `GH_RUNTIME_RELEASE_TOKEN` for the runtime repository),
+`catalog-signing-key.pem` plus `updater.key`
 in `MEETING_RELEASE_KEYS` (default `~/.meeting-assistant-release`), and externally
 authored artifact-bound license review files (`<catalog filename>.review.json`) in
 `MEETING_RUNTIME_LICENSE_AUDIT_DIRECTORY` (default `MEETING_RELEASE_KEYS/reviews`)
@@ -41,13 +46,14 @@ its native extension while that reader blocks on stdin reproduced a deadlock.
 payloads. Windows uses NSIS payload plus `.sig`; macOS updater payloads are app
 archives rather than DMG installer bytes; Linux uses AppImage. Signature fields
 contain complete Tauri signature file contents. URLs are version-tagged assets
-under the configured real repository. GitHub stores asset names with spaces as
-dots, so manifest URLs use the dotted name. Automatic update checks are opt-in
-and disabled by default. When enabled in Settings (and privacy mode is off), the
+under the configured real repository. Windows uses `Meeting-Assistant-Setup.exe`
+under the specific tag. The website uses `releases/latest/download/Meeting-Assistant-Setup.exe`
+instead. Automatic update checks are opt-in and disabled by default. When enabled
+in Settings (and privacy mode is off), the
 app checks `releases/latest/download/latest.json` shortly after start, daily and
 at most hourly on focus, then asks the user before installing. GitHub's "latest"
-excludes pre-releases, so updater-carrying releases must be published as normal
-releases. Turning off automatic checks or enabling privacy mode in Settings stops
+excludes pre-releases, so release candidates require a manual download. Turning
+off automatic checks or enabling privacy mode in Settings stops
 all update requests.
 
 `just release-check` rejects missing publisher input, installer signatures,
@@ -67,6 +73,42 @@ explicitly approved action after all required artifacts, signatures, identities,
 licenses and actual acceptance evidence have been reviewed. An empty release
 input is a blocker, never permission to fabricate a production value.
 
+## Distribution
+
+`publisher.repository` hosts the app. A Windows-only release has the installer,
+`latest.json` (including the updater signature) and `SHA256SUMS.txt`. Third-party
+notices ship inside the app. Do not remove any historical release assets:
+old clients still use their original URLs. The extra stable name on beta.15 is
+a byte-identical copy, not a new build.
+
+`publisher.runtime_repository` hosts ZIP parts and signed catalogs under their
+original version tags. New descriptors are signed with that repository's URL.
+For older descriptors the app verifies the signature before downloading from
+the mirror, verifies each part against the signed digest, and keeps the original
+descriptor for activation. Publish the runtime release before the app. The
+protected environment needs `GH_RUNTIME_RELEASE_TOKEN` with contents write
+access to the runtime repository; the workflow token alone cannot write there.
+
+GitHub Pages serves `main:/docs`. The README badge uses `metrics:downloads.json`,
+refreshed by `installer-count.yml` after publication, manually or every six hours.
+`python tooling/installer_count.py` uses the GitHub CLI to count public Windows
+installer downloads (including both beta.15 URLs), not unique users or installs.
+
+### WinGet
+
+After publishing a stable version, use the **exact published executable** from
+that version's tag. With the matching checkout, run:
+
+```powershell
+python tooling/winget.py --installer .\Meeting-Assistant-Setup.exe
+```
+
+Run the printed `winget validate --manifest` command. The three manifests under
+`artifacts/winget/manifests/` pin the versioned URL and SHA-256. Check installation
+and upgrade separately before [submitting to winget-pkgs](https://github.com/microsoft/winget-pkgs/blob/master/doc/FirstContribution.md).
+`--allow-prerelease` is for local validation only. Never submit the RC under
+the stable ID or reuse a local preview's digest after rebuilding or signing.
+
 ## Protected release execution
 
 `.github/workflows/release.yml` is manual-only and requires a real protected
@@ -80,8 +122,8 @@ updater signing uses its different protected Tauri signing secrets.
 
 Without the thumbprint, `just package` builds an **unsigned developer installer** and prints
 a warning. Release verification runs
-`signtool verify` on the installer, so an unsigned developer build can never pass
-`just release-check` or be published.
+`signtool verify` on the installer, so an unsigned developer build cannot pass
+`just release-check` or be published by the protected workflow.
 
 Supply an existing protected tag matching `release.toml` and the ID of a
 successful same-commit acceptance run (produced by `.github/workflows/acceptance.yml`)
@@ -114,7 +156,7 @@ not evidence of a successful draft, public asset download or installed update.
 
 ## Runtime artifact approval
 
-`uv run --project engine python workers/build.py FAMILY --accept-runtime-license --output artifacts/runtimes`
+`uv run --project engine python workers/build.py FAMILY --repository OWNER/RUNTIME_REPO --accept-runtime-license --output artifacts/runtimes`
 builds an unsigned target-native CPU archive and inventories its actual license
 files and linked codec libraries. It does not acquire weights or approve
 redistribution. Destination directories are never overwritten.

@@ -148,7 +148,9 @@ def verify_runtime_catalogs(config: dict) -> None:
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-    repository = config["publisher"]["repository"]
+    repository = release.runtime_repository(config)
+    if not re.fullmatch(release.REPO_PATTERN, repository):
+        raise RuntimeError("Real public runtime repository required")
     version = config["version"]
     key = Ed25519PublicKey.from_public_bytes(
         base64.b64decode(config["updates"]["catalog_public_key"], validate=True)
@@ -219,8 +221,30 @@ def verify_runtime_catalogs(config: dict) -> None:
         raise RuntimeError("All seven reviewed, signed Windows CPU runtime packages are required")
 
 
-def collect_release_assets() -> dict[str, Path]:
-    """Build canonical asset_name -> local Path mapping for all release artifacts."""
+def collect_runtime_assets() -> dict[str, Path]:
+    """Build canonical asset_name -> local Path mapping for runtime pack artifacts."""
+    by_name: dict[str, Path] = {}
+    runtimes = release.ROOT / "artifacts" / "runtimes"
+    if not runtimes.exists():
+        return by_name
+    for path in sorted(runtimes.rglob("*")):
+        if path.is_file() and (path.suffix == ".zip" or path.name.endswith("catalog.json")):
+            name = release.canonical_asset_name(path.name)
+            if name in by_name:
+                raise RuntimeError(f"Duplicate runtime release asset name: {name}")
+            by_name[name] = path
+    return by_name
+
+
+def collect_release_assets(*, write_checksums: bool = False) -> dict[str, Path]:
+    """Build canonical asset_name -> local Path mapping for app release artifacts.
+
+    Runtime packs are published separately to `publisher.runtime_repository`.
+    Windows app releases publish only the installer, `latest.json`, and
+    `SHA256SUMS.txt` (no extra `.sig` or `THIRD_PARTY_NOTICES.txt` attachments;
+    signatures remain embedded in `latest.json` and notices remain bundled).
+    Other platform installers are retained.
+    """
     by_name: dict[str, Path] = {}
 
     def add(name: str, path: Path) -> None:
@@ -234,32 +258,139 @@ def collect_release_assets() -> dict[str, Path]:
             asset_name = str(item["asset_name"])
             payload = Path(str(item["path"]))
             add(asset_name, payload)
-            sig_name = item.get("signature_asset_name")
-            if sig_name:
-                sig_path = payload.with_name(str(sig_name))
-                if sig_path.is_file():
-                    add(str(sig_name), sig_path)
     else:
         for payload in release.packaged_files():
             target = release.infer_target(payload)
             add(release.canonical_asset_name(payload.name, target=target), payload)
-            sig = payload.with_name(payload.name + ".sig")
-            if sig.is_file():
-                add(release.canonical_asset_name(sig.name, target=target), sig)
-    if release.OUTPUT.exists():
-        for path in sorted(release.OUTPUT.iterdir()):
-            if path.is_file() and path.suffix in {".json", ".txt"}:
-                add(release.canonical_asset_name(path.name), path)
-    runtimes = release.ROOT / "artifacts" / "runtimes"
-    if runtimes.exists():
-        for path in sorted(runtimes.rglob("*")):
-            if path.is_file() and (
-                path.suffix == ".zip"
-                or path.name.endswith("catalog.json")
-                or path.name.endswith(".sig")
-            ):
-                add(release.canonical_asset_name(path.name), path)
+
+    latest_manifest = release.OUTPUT / "latest.json"
+    if latest_manifest.is_file():
+        add("latest.json", latest_manifest)
+
+    checksums_path = release.OUTPUT / "SHA256SUMS.txt"
+    if write_checksums:
+        release.OUTPUT.mkdir(parents=True, exist_ok=True)
+        lines = [f"{release.digest(path)}  {name}\n" for name, path in sorted(by_name.items())]
+        checksums_path.write_text("".join(lines), encoding="utf-8")
+    if checksums_path.is_file():
+        add("SHA256SUMS.txt", checksums_path)
     return by_name
+
+
+def assemble_release(
+    *,
+    github: GitHub,
+    name: str,
+    notes: str,
+    version: str,
+    assets: dict[str, Path],
+    publish: bool,
+) -> dict[str, object]:
+    tag = f"v{version}"
+    if not assets:
+        return {
+            "repository": github.repository,
+            "tag": tag,
+            "assets": {},
+            "published": False,
+            "skipped": True,
+        }
+    prerelease = release.is_rc_version(version)
+    draft = github.json(
+        "releases",
+        method="POST",
+        value={
+            "tag_name": tag,
+            "name": f"{name} {version}",
+            "body": notes,
+            "draft": True,
+            "prerelease": prerelease,
+        },
+    )
+    release_id = draft["id"]
+    uploaded = {}
+    for name, path in assets.items():
+        print(f"Uploading {name} to {github.repository}", flush=True)
+        uploaded[name] = github.upload(release_id, path, asset_name=name)
+    record: dict[str, object] = {
+        "repository": github.repository,
+        "prerelease": prerelease,
+        "release_id": release_id,
+        "tag": tag,
+        "assets": uploaded,
+        "published": False,
+        "skipped": False,
+    }
+    if publish:
+        result = github.json(
+            f"releases/{release_id}",
+            method="PATCH",
+            value={
+                "draft": False,
+                "prerelease": prerelease,
+                "make_latest": "false" if prerelease else "true",
+            },
+        )
+        if result.get("draft") is not False:
+            raise RuntimeError(f"GitHub did not confirm publication in {github.repository}")
+        record["published"] = True
+    return record
+
+
+def require_new_release(github: GitHub, tag: str) -> None:
+    page = 1
+    while True:
+        releases = json.loads(
+            github.request(
+                f"https://api.github.com/repos/{github.repository}/releases?per_page=100&page={page}"
+            )
+        )
+        if any(item["tag_name"] == tag for item in releases):
+            raise RuntimeError(
+                f"Release {tag} already exists in {github.repository}; no asset replacement permitted"
+            )
+        if len(releases) < 100:
+            return
+        page += 1
+
+
+def distribute(
+    github: GitHub,
+    runtimes: GitHub,
+    version: str,
+    app_assets: dict[str, Path],
+    runtime_assets: dict[str, Path],
+    *,
+    publish: bool,
+) -> None:
+    tag = f"v{version}"
+    require_new_release(github, tag)
+    if runtime_assets:
+        require_new_release(runtimes, tag)
+    packs = assemble_release(
+        github=runtimes,
+        name="Meeting Assistant Runtimes",
+        notes=f"Signed runtime packs for Meeting Assistant {version}. Install them through the app.",
+        version=version,
+        assets=runtime_assets,
+        publish=publish,
+    )
+    record = assemble_release(
+        github=github,
+        name="Meeting Assistant",
+        notes=release.release_notes(version, github.repository),
+        version=version,
+        assets=app_assets,
+        publish=publish,
+    )
+    record["runtime_release"] = packs
+    (release.OUTPUT / "github-assembly.json").write_text(
+        json.dumps(record, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        f"{'Published' if publish else 'Assembled draft'} {tag}; "
+        f"{len(app_assets)} app and {len(runtime_assets)} runtime downloads verified"
+    )
 
 
 def assemble(*, publish: bool) -> None:
@@ -267,22 +398,31 @@ def assemble(*, publish: bool) -> None:
     config = tomllib.loads((release.ROOT / "release.toml").read_text(encoding="utf-8"))
     verify_runtime_catalogs(config)
     repository = config["publisher"]["repository"]
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+    if not re.fullmatch(release.REPO_PATTERN, repository):
         raise RuntimeError("Real public repository required")
+    runtime_repo = release.runtime_repository(config)
+    if not re.fullmatch(release.REPO_PATTERN, runtime_repo):
+        raise RuntimeError("Real public runtime repository required")
+    if runtime_repo == repository:
+        raise RuntimeError(
+            "publisher.runtime_repository must be separate from publisher.repository"
+        )
     token = os.environ.get("GH_RELEASE_TOKEN")
     if not token:
         raise RuntimeError("GH_RELEASE_TOKEN is required; never pass it on the command line")
+    runtime_token = os.environ.get("GH_RUNTIME_RELEASE_TOKEN") or token
     version = config["version"]
     tag = f"v{version}"
+    runtime_assets = collect_runtime_assets()
+    if runtime_assets and not os.environ.get("GH_RUNTIME_RELEASE_TOKEN"):
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise RuntimeError(
+                "GH_RUNTIME_RELEASE_TOKEN is required to publish runtime packs to "
+                f"{runtime_repo} from GitHub Actions"
+            )
     github = GitHub(repository, token)
-    # Fail on an existing tag/release rather than overwrite a published asset.
-    releases = json.loads(
-        github.request(f"https://api.github.com/repos/{repository}/releases?per_page=100")
-    )
-    if any(item.get("tag_name") == tag for item in releases):
-        raise RuntimeError(f"Release {tag} already exists; no asset replacement permitted")
     github.json(f"git/ref/tags/{urllib.parse.quote(tag, safe='')}")
-    by_name = collect_release_assets()
+    by_name = collect_release_assets(write_checksums=True)
     manifest = json.loads((release.OUTPUT / "latest.json").read_text(encoding="utf-8"))
     for entry in manifest["platforms"].values():
         parsed = urllib.parse.urlsplit(entry["url"])
@@ -295,44 +435,14 @@ def assemble(*, publish: bool) -> None:
             raise RuntimeError("Updater manifest has an unexpected version-tagged URL")
         if urllib.parse.unquote(parsed.path[len(expected) :]) not in by_name:
             raise RuntimeError("Updater manifest references a missing local asset")
-    draft = github.json(
-        "releases",
-        method="POST",
-        value={
-            "tag_name": tag,
-            "name": f"Meeting Assistant {version}",
-            "body": str(manifest.get("notes", "")),
-            "draft": True,
-            # GitHub's releases/latest/download/latest.json excludes prereleases,
-            # so updater-carrying releases are published as normal releases.
-            "prerelease": False,
-        },
-    )
-    release_id = draft["id"]
-    uploaded = {}
-    for name, path in by_name.items():
-        uploaded[name] = github.upload(release_id, path, asset_name=name)
-    record = {
-        "repository": repository,
-        "release_id": release_id,
-        "tag": tag,
-        "assets": uploaded,
-        "published": False,
-    }
-    if publish:
-        result = github.json(
-            f"releases/{release_id}",
-            method="PATCH",
-            value={"draft": False, "prerelease": False, "make_latest": "true"},
-        )
-        if result.get("draft") is not False:
-            raise RuntimeError("GitHub did not confirm release publication")
-        record["published"] = True
-    (release.OUTPUT / "github-assembly.json").write_text(
-        json.dumps(record, indent=2) + "\n", encoding="utf-8"
-    )
-    print(
-        f"{'Published' if publish else 'Assembled draft'} {tag}; {len(uploaded)} asset downloads verified"
+
+    distribute(
+        github,
+        GitHub(runtime_repo, runtime_token),
+        version,
+        by_name,
+        runtime_assets,
+        publish=publish,
     )
 
 

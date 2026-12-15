@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "artifacts" / "release"
 STAGING_MANIFEST = "target-artifacts.json"
+REPO_PATTERN = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+WINDOWS_INSTALLER_ASSET = "Meeting-Assistant-Setup.exe"
 RELEASE_TARGETS = ("windows-x86_64", "darwin-aarch64", "darwin-x86_64", "linux-x86_64")
 UPDATER_ALIASES = {
     "windows-x86_64": "windows-x86_64-nsis",
@@ -31,14 +33,90 @@ UPDATER_ALIASES = {
 }
 
 
+def runtime_repository(config: dict) -> str:
+    """Return the configured GitHub owner/repo hosting runtime packs."""
+    publisher = config.get("publisher", {})
+    return str(publisher.get("runtime_repository", ""))
+
+
+def is_rc_version(version: str) -> bool:
+    """Return True for release-candidate versions (e.g. 1.0.0-rc.1)."""
+    return bool(re.search(r"-rc\.\d+$", version))
+
+
+def changelog_section(version: str, *, changelog_path: Path | None = None) -> str | None:
+    """Extract the markdown body for `version` from CHANGELOG.md when present."""
+    path = changelog_path or (ROOT / "CHANGELOG.md")
+    if not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf-8").splitlines()
+    heading_re = re.compile(rf"^##\s+\[?v?{re.escape(version)}\]?(?:\s*[-–—(].*)?$")
+    start: int | None = None
+    for index, line in enumerate(lines):
+        if heading_re.match(line.strip()):
+            start = index + 1
+            break
+    if start is None:
+        return None
+    collected: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        collected.append(line)
+    body = "\n".join(collected).strip()
+    return body or None
+
+
+def release_notes(
+    version: str,
+    repository: str,
+    *,
+    installer_asset: str = WINDOWS_INSTALLER_ASSET,
+    changelog_path: Path | None = None,
+) -> str:
+    """Build concise, human-readable release notes with a direct Windows download link."""
+    download_url = f"https://github.com/{repository}/releases/download/v{version}/{installer_asset}"
+    parts = [
+        f"**[Download for Windows x64]({download_url})**",
+    ]
+    if is_rc_version(version):
+        parts.append(
+            "This release candidate is a manual download. Your beta won't update to it automatically."
+        )
+    else:
+        parts.append(
+            "Existing installations update in-app using the signed updater payload. "
+            "For new installations, download and run the Windows installer."
+        )
+    changes = changelog_section(version, changelog_path=changelog_path)
+    if changes:
+        parts.append(f"## What's Changed\n\n{changes}")
+    return "\n\n".join(parts) + "\n"
+
+
 def canonical_asset_name(name: str, *, target: str | None = None) -> str:
     """Return the canonical GitHub release asset filename.
 
+    Windows NSIS installers use the stable `Meeting-Assistant-Setup.exe` filename
+    (and `.sig` locally for verification) so direct download links stay stable.
     GitHub replaces spaces in uploaded asset names with dots. macOS updater
     archives (`.app.tar.gz` and `.app.tar.gz.sig`) do not encode architecture
     when produced by Tauri, so when `target` is supplied for a macOS target we
     embed the target before `.app.tar.gz` to keep arm64 and x86_64 distinct.
     """
+    if name == WINDOWS_INSTALLER_ASSET or (
+        (target in {None, "windows-x86_64"})
+        and (name.endswith("-setup.exe") or (target == "windows-x86_64" and name.endswith(".exe")))
+    ):
+        return WINDOWS_INSTALLER_ASSET
+    if name == f"{WINDOWS_INSTALLER_ASSET}.sig" or (
+        (target in {None, "windows-x86_64"})
+        and (
+            name.endswith("-setup.exe.sig")
+            or (target == "windows-x86_64" and name.endswith(".exe.sig"))
+        )
+    ):
+        return f"{WINDOWS_INSTALLER_ASSET}.sig"
     normalized = name.replace(" ", ".")
     if target and target.startswith("darwin-"):
         for suffix in (".app.tar.gz.sig", ".app.tar.gz"):
@@ -338,7 +416,7 @@ def _updater_entries(target: str | None = None) -> list[tuple[str, str, Path, Pa
 def manifest(target: str | None = None) -> None:
     config = tomllib.loads((ROOT / "release.toml").read_text(encoding="utf-8"))
     repository = config.get("publisher", {}).get("repository", "")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+    if not re.fullmatch(REPO_PATTERN, repository):
         raise RuntimeError("Set the actual publisher.repository before generating release URLs")
     version = config["version"]
     platforms = {}
@@ -365,7 +443,7 @@ def manifest(target: str | None = None) -> None:
         raise RuntimeError("No signed updater artifacts available")
     data = {
         "version": version,
-        "notes": "Meeting Assistant release",
+        "notes": release_notes(version, repository),
         "pub_date": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "platforms": platforms,
     }
@@ -386,8 +464,16 @@ def check(target: str | None = None, *, require_all_targets: bool = False) -> No
         elif digest(asset_path) != entry.get("sha256"):
             failures.append(f"staged artifact digest mismatch: {entry['asset_name']}")
     publisher = config.get("publisher", {})
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", publisher.get("repository", "")):
+    repository = publisher.get("repository", "")
+    if not re.fullmatch(REPO_PATTERN, repository):
         failures.append("publisher.repository must identify the real public GitHub repository")
+    configured_runtime_repo = runtime_repository(config)
+    if not re.fullmatch(REPO_PATTERN, configured_runtime_repo):
+        failures.append(
+            "publisher.runtime_repository must identify the real public GitHub runtime repository"
+        )
+    elif configured_runtime_repo == repository:
+        failures.append("publisher.runtime_repository must be separate from publisher.repository")
     if not publisher.get("bundle_identifier"):
         failures.append("publisher.bundle_identifier is required")
     if not publisher.get("support_url", "").startswith("https://"):
