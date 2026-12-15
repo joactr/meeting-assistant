@@ -13,7 +13,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     sync::Mutex,
 };
 #[derive(Clone)]
@@ -38,6 +38,36 @@ fn random() -> String {
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
+}
+
+const MAX_CALLBACK_REQUEST_BYTES: usize = 8192;
+
+/// Reads from the loopback callback socket until a complete HTTP request line (`\n`-terminated)
+/// has been received, bounded by `timeout` and `max_bytes`.
+async fn read_callback_request_line<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    timeout: Duration,
+    max_bytes: usize,
+) -> Result<String> {
+    let mut buf = Vec::with_capacity(512);
+    let mut chunk = [0u8; 1024];
+    tokio::time::timeout(timeout, async {
+        loop {
+            let remaining = max_bytes.saturating_sub(buf.len());
+            ensure!(remaining > 0, "OAuth callback request line exceeds limit");
+            let to_read = remaining.min(chunk.len());
+            let n = reader.read(&mut chunk[..to_read]).await?;
+            ensure!(n > 0, "incomplete OAuth callback request");
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                let line = &buf[..pos];
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                return Ok(std::str::from_utf8(line)?.to_owned());
+            }
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("OAuth callback request timed out"))?
 }
 impl OAuth {
     pub fn new(vault: crate::vault::Vault, events: crate::Events) -> Result<Self> {
@@ -195,10 +225,106 @@ impl OAuth {
         webbrowser::open(url.as_str())?;
         let this = self.clone();
         tokio::spawn(async move {
-            let result=async{
-   let deadline=tokio::time::Instant::now()+Duration::from_secs(180);let code=loop{ensure!(!cancel.load(Ordering::Acquire),"OAuth cancelled");ensure!(tokio::time::Instant::now()<deadline,"OAuth callback expired");let accepted=tokio::time::timeout(Duration::from_millis(250),listener.accept()).await;let Ok(Ok((mut socket,address)))=accepted else{continue};if !address.ip().is_loopback(){continue}let mut request=[0u8;8192];let n=tokio::time::timeout(Duration::from_secs(3),socket.read(&mut request)).await??;let request=std::str::from_utf8(&request[..n])?;let first=request.lines().next().unwrap_or("");let mut parts=first.split_whitespace();if parts.next()!=Some("GET"){continue}let target=parts.next().unwrap_or("");let callback=url::Url::parse(&format!("http://127.0.0.1{target}"))?;let query:HashMap<String,String>=callback.query_pairs().into_owned().collect();if callback.path()!="/callback"||query.get("state")!=Some(&state){let _=socket.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n").await;continue}let code=query.get("code").cloned();let body=b"Authorization received. You may close this browser window.";socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len()).as_bytes()).await?;socket.write_all(body).await?;break code.ok_or_else(||anyhow::anyhow!("authorization denied"))?;};drop(listener);
-   ensure!(!cancel.load(Ordering::Acquire),"OAuth cancelled before token exchange");let token_url=if provider=="google"{"https://oauth2.googleapis.com/token".to_owned()}else{format!("https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token")};let response=this.client.post(token_url).form(&[("grant_type","authorization_code"),("code",code.as_str()),("client_id",client_id.as_str()),("redirect_uri",redirect.as_str()),("code_verifier",verifier.as_str())]).send().await?;ensure!(response.status().is_success(),"OAuth token exchange denied");let value:Value=response.json().await?;ensure!(!cancel.load(Ordering::Acquire),"OAuth cancelled during token exchange");this.store_tokens(&provider,&client_id,&tenant,value)
-  }.await;
+            let result = async {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+                let code = loop {
+                    ensure!(!cancel.load(Ordering::Acquire), "OAuth cancelled");
+                    ensure!(
+                        tokio::time::Instant::now() < deadline,
+                        "OAuth callback expired"
+                    );
+                    let accepted =
+                        tokio::time::timeout(Duration::from_millis(250), listener.accept()).await;
+                    let Ok(Ok((mut socket, address))) = accepted else {
+                        continue;
+                    };
+                    if !address.ip().is_loopback() {
+                        continue;
+                    }
+                    let first = match read_callback_request_line(
+                        &mut socket,
+                        Duration::from_secs(3),
+                        MAX_CALLBACK_REQUEST_BYTES,
+                    )
+                    .await
+                    {
+                        Ok(line) => line,
+                        Err(_) => {
+                            let _ = socket
+                                .write_all(
+                                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n",
+                                )
+                                .await;
+                            continue;
+                        }
+                    };
+                    let mut parts = first.split_whitespace();
+                    if parts.next() != Some("GET") {
+                        continue;
+                    }
+                    let target = parts.next().unwrap_or("");
+                    let Ok(callback) = url::Url::parse(&format!("http://127.0.0.1{target}")) else {
+                        let _ = socket
+                            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                            .await;
+                        continue;
+                    };
+                    let query: HashMap<String, String> =
+                        callback.query_pairs().into_owned().collect();
+                    if callback.path() != "/callback" || query.get("state") != Some(&state) {
+                        let _ = socket
+                            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                            .await;
+                        continue;
+                    }
+                    let code = query.get("code").cloned();
+                    let body = b"Authorization received. You may close this browser window.";
+                    socket
+                        .write_all(
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            )
+                            .as_bytes(),
+                        )
+                        .await?;
+                    socket.write_all(body).await?;
+                    break code.ok_or_else(|| anyhow::anyhow!("authorization denied"))?;
+                };
+                drop(listener);
+                ensure!(
+                    !cancel.load(Ordering::Acquire),
+                    "OAuth cancelled before token exchange"
+                );
+                let token_url = if provider == "google" {
+                    "https://oauth2.googleapis.com/token".to_owned()
+                } else {
+                    format!("https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token")
+                };
+                let response = this
+                    .client
+                    .post(token_url)
+                    .form(&[
+                        ("grant_type", "authorization_code"),
+                        ("code", code.as_str()),
+                        ("client_id", client_id.as_str()),
+                        ("redirect_uri", redirect.as_str()),
+                        ("code_verifier", verifier.as_str()),
+                    ])
+                    .send()
+                    .await?;
+                ensure!(
+                    response.status().is_success(),
+                    "OAuth token exchange denied"
+                );
+                let value: Value = response.json().await?;
+                ensure!(
+                    !cancel.load(Ordering::Acquire),
+                    "OAuth cancelled during token exchange"
+                );
+                this.store_tokens(&provider, &client_id, &tenant, value)
+            }
+            .await;
             this.finish(&id, result).await;
         });
         Ok(initial)
@@ -406,5 +532,66 @@ impl OAuth {
         Ok(
             json!({"local_deleted":true,"provider_revocation":if manage.is_empty(){"unavailable"}else{"manual"},"manage_url":manage,"reason":if remote{"This public native flow cannot revoke the provider grant without broader privileges; manage provider authorization separately."}else{"Privacy mode blocks provider revocation requests; the local credential was deleted."}}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn reads_callback_request_line_split_across_tcp_chunks() {
+        let (mut client, mut server) = tokio::io::duplex(64);
+        let writer = tokio::spawn(async move {
+            client.write_all(b"GET /call").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            client.write_all(b"back?state=abc123").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            client
+                .write_all(b"&code=xyz789 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .await
+                .unwrap();
+        });
+
+        let line = read_callback_request_line(
+            &mut server,
+            Duration::from_secs(2),
+            MAX_CALLBACK_REQUEST_BYTES,
+        )
+        .await
+        .unwrap();
+        writer.await.unwrap();
+        assert_eq!(line, "GET /callback?state=abc123&code=xyz789 HTTP/1.1");
+    }
+
+    #[tokio::test]
+    async fn rejects_truncated_request_line_on_eof() {
+        let (mut client, mut server) = tokio::io::duplex(64);
+        client.write_all(b"GET /callback?state=abc").await.unwrap();
+        drop(client);
+
+        let err = read_callback_request_line(
+            &mut server,
+            Duration::from_secs(2),
+            MAX_CALLBACK_REQUEST_BYTES,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("incomplete"));
+    }
+
+    #[tokio::test]
+    async fn rejects_oversize_request_line() {
+        let (mut client, mut server) = tokio::io::duplex(256);
+        let writer = tokio::spawn(async move {
+            let _ = client.write_all(&[b'a'; 128]).await;
+        });
+
+        let err = read_callback_request_line(&mut server, Duration::from_secs(2), 64)
+            .await
+            .unwrap_err();
+        let _ = writer.await;
+        assert!(err.to_string().contains("exceeds limit"));
     }
 }

@@ -100,7 +100,7 @@ fn file_source(directory: &str) -> Result<Value> {
     );
     let recovered = native_media::reconcile(&media)?;
     ensure!(
-        recovered.len() == commits.len(),
+        recovered.corrupt.is_empty() && recovered.items.len() == commits.len(),
         "orphan committed segments not recovered"
     );
     // Real WAV decoder path receives an explicit native-owned file handle.

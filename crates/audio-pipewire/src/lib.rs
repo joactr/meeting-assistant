@@ -1,7 +1,7 @@
 //! Experimental, untested PipeWire/WirePlumber native node capture.
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use audio_core::*;
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 pub struct PipeWireBackend {
     helper: PathBuf,
 }
@@ -12,9 +12,10 @@ impl PipeWireBackend {
 }
 impl CaptureBackend for PipeWireBackend {
     fn devices(&self) -> Result<Vec<Device>> {
-        let out = Command::new(&self.helper).arg("devices").output()?;
-        ensure!(out.status.success(),"PipeWire unavailable: start PipeWire and WirePlumber; select a microphone or sink monitor explicitly");
-        Ok(serde_json::from_slice(&out.stdout)?)
+        audio_core::helper::devices(
+            &self.helper,
+            "PipeWire unavailable: start PipeWire and WirePlumber; select a microphone or sink monitor explicitly",
+        )
     }
     fn start(
         &self,

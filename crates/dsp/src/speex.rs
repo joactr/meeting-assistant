@@ -20,6 +20,7 @@ pub struct Speex {
     reference: [i16; 480],
     output: [i16; 480],
     denoise: bool,
+    reference_seen: bool,
 }
 // A Speex instance is owned by exactly one DSP thread, never shared.
 unsafe impl Send for Speex {}
@@ -59,6 +60,7 @@ impl Speex {
                 reference: [0; 480],
                 output: [0; 480],
                 denoise,
+                reference_seen: false,
             };
             Ok(this)
         }
@@ -77,20 +79,23 @@ impl Speex {
                 cal.passed && drift_ppm.abs() <= 100.,
                 "AEC disabled: calibration/reference drift unreliable"
             );
-            let reference = reference
-                .ok_or_else(|| anyhow::anyhow!("AEC disabled: synchronized reference missing"))?;
-            for (i, x) in reference.iter().enumerate() {
-                self.reference[i] = (x.clamp(-1., 1.) * 32767.) as i16;
+            if let Some(reference) = reference {
+                self.reference_seen = true;
+                for (i, x) in reference.iter().enumerate() {
+                    self.reference[i] = (x.clamp(-1., 1.) * 32767.) as i16;
+                }
+                unsafe {
+                    (self.cancel)(
+                        self.echo,
+                        self.mic.as_ptr(),
+                        self.reference.as_ptr(),
+                        self.output.as_mut_ptr(),
+                    );
+                }
+                self.mic = self.output;
+            } else if self.reference_seen {
+                anyhow::bail!("AEC disabled: synchronized reference missing");
             }
-            unsafe {
-                (self.cancel)(
-                    self.echo,
-                    self.mic.as_ptr(),
-                    self.reference.as_ptr(),
-                    self.output.as_mut_ptr(),
-                );
-            }
-            self.mic = self.output;
         }
         if self.denoise {
             unsafe {

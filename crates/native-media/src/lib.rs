@@ -32,6 +32,20 @@ pub struct Commit {
     pub pre_skip: u16,
     pub codec: String,
 }
+
+#[derive(Debug, Serialize)]
+pub struct CorruptEntry {
+    pub path: String,
+    pub media_id: Option<String>,
+    pub meeting_id: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ReconcileReport {
+    pub items: Vec<Commit>,
+    pub corrupt: Vec<CorruptEntry>,
+}
 pub struct SegmentWriter {
     root: PathBuf,
     meeting: String,
@@ -273,30 +287,170 @@ pub fn scoped_path(root: &Path, relative: &str) -> Result<PathBuf> {
     );
     Ok(path)
 }
-pub fn reconcile(root: &Path) -> Result<Vec<Commit>> {
+fn read_commit_file(path: &Path) -> Result<Commit> {
+    let bytes = fs::read(path)?;
+    ensure!(bytes.len() <= 16384, "oversize media metadata");
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub fn verify_commit(root: &Path, commit: &Commit) -> Result<PathBuf> {
+    let p = scoped_path(root, &commit.relative_path)?;
+    let (hash, len) = hash_file(&p)?;
+    ensure!(
+        hash == commit.sha256 && len == commit.bytes,
+        "committed media hash mismatch"
+    );
+    let decoded = decode_opus(File::open(&p)?)?;
+    ensure!(
+        decoded.len() == commit.frame_count as usize,
+        "committed media timeline mismatch"
+    );
+    Ok(p)
+}
+
+/// Lightweight metadata catalog scan: reads `.commit` sidecars without hashing or decoding
+/// `.opus` payloads, and skips any segment with an active `.purge` deletion marker.
+pub fn catalog(root: &Path) -> Result<Vec<Commit>> {
     let mut commits = vec![];
     if !root.exists() {
         return Ok(commits);
     }
     for entry in fs::read_dir(root)? {
         let e = entry?;
-        if e.path().extension().and_then(|e| e.to_str()) == Some("commit") {
-            let bytes = fs::read(e.path())?;
-            ensure!(bytes.len() <= 16384, "oversize media metadata");
-            let c: Commit = serde_json::from_slice(&bytes)?;
-            let p = scoped_path(root, &c.relative_path)?;
-            let (hash, len) = hash_file(&p)?;
-            ensure!(
-                hash == c.sha256 && len == c.bytes,
-                "committed media hash mismatch"
-            );
-            let decoded = decode_opus(File::open(p)?)?;
-            ensure!(
-                decoded.len() == c.frame_count as usize,
-                "committed media timeline mismatch"
-            );
-            commits.push(c);
-        } else if e.path().extension().and_then(|e| e.to_str()) == Some("part")
+        let path = e.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("commit") {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                if root.join(format!("{stem}.purge")).exists() {
+                    continue;
+                }
+            }
+            if let Ok(commit) = read_commit_file(&path) {
+                commits.push(commit);
+            }
+        }
+    }
+    Ok(commits)
+}
+
+/// Looks up a single committed segment by `media_id` without scanning or decoding unrelated media.
+pub fn find_commit(root: &Path, media_id: &str) -> Result<Option<Commit>> {
+    uuid::Uuid::parse_str(media_id)?;
+    if root.join(format!("{media_id}.purge")).exists() {
+        return Ok(None);
+    }
+    let sidecar = root.join(format!("{media_id}.commit"));
+    if !sidecar.exists() {
+        return Ok(None);
+    }
+    let commit = read_commit_file(&sidecar)?;
+    ensure!(commit.media_id == media_id, "media sidecar id mismatch");
+    Ok(Some(commit))
+}
+
+/// Crash-recoverable, idempotent media purge.
+/// Ordering: durable `.purge` marker -> delete `.commit` sidecar -> delete `.opus` payload ->
+/// delete `.purge` marker. Interrupted purges leave a `.purge` marker that `reconcile` and
+/// subsequent `purge` calls finish cleanly without poisoning unrelated retained media.
+pub fn purge(root: &Path, media_id: &str) -> Result<()> {
+    uuid::Uuid::parse_str(media_id)?;
+    if !root.exists() {
+        return Ok(());
+    }
+    let marker = root.join(format!("{media_id}.purge"));
+    if !marker.exists() {
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&marker)?;
+        file.sync_all()?;
+        drop(file);
+        sync_directory(root)?;
+    }
+    finish_purge(root, media_id)
+}
+
+fn finish_purge(root: &Path, media_id: &str) -> Result<()> {
+    let sidecar = root.join(format!("{media_id}.commit"));
+    if sidecar.exists() {
+        remove_if_exists(&sidecar)?;
+    }
+    let opus = root.join(format!("{media_id}.opus"));
+    if opus.exists() {
+        let scoped = scoped_path(root, &format!("{media_id}.opus"))?;
+        remove_if_exists(&scoped)?;
+    }
+    let marker = root.join(format!("{media_id}.purge"));
+    remove_if_exists(&marker)?;
+    sync_directory(root)?;
+    Ok(())
+}
+
+fn remove_if_exists(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+pub fn reconcile(root: &Path) -> Result<ReconcileReport> {
+    let mut report = ReconcileReport::default();
+    if !root.exists() {
+        return Ok(report);
+    }
+    // First complete any interrupted purges so stale `.commit` / `.opus` remnants cannot
+    // poison reconciliation of unrelated retained media.
+    for entry in fs::read_dir(root)? {
+        let e = entry?;
+        let path = e.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("purge") {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                if uuid::Uuid::parse_str(stem).is_ok() {
+                    if let Err(error) = finish_purge(root, stem) {
+                        report.corrupt.push(CorruptEntry {
+                            path: e.file_name().to_string_lossy().into_owned(),
+                            media_id: Some(stem.to_owned()),
+                            meeting_id: None,
+                            reason: error.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    for entry in fs::read_dir(root)? {
+        let e = entry?;
+        let path = e.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("commit") {
+            if path.with_extension("purge").exists() {
+                continue;
+            }
+            let commit = read_commit_file(&path);
+            let (error, media_id, meeting_id) = match commit {
+                Ok(c) => match verify_commit(root, &c) {
+                    Ok(_) => {
+                        report.items.push(c);
+                        continue;
+                    }
+                    Err(error) => (error, Some(c.media_id), Some(c.meeting_id)),
+                },
+                Err(error) => {
+                    let id = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+                        .map(str::to_owned);
+                    (error, id, None)
+                }
+            };
+            report.corrupt.push(CorruptEntry {
+                path: e.file_name().to_string_lossy().into_owned(),
+                media_id,
+                meeting_id,
+                reason: error.to_string(),
+            });
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("part")
             && e.metadata()?
                 .modified()?
                 .elapsed()
@@ -304,11 +458,14 @@ pub fn reconcile(root: &Path) -> Result<Vec<Commit>> {
                 .as_secs()
                 > 86400
         {
-            fs::remove_file(e.path())?;
+            remove_if_exists(&path)?;
         }
     }
-    Ok(commits)
+    report.items.sort_by(|a, b| a.media_id.cmp(&b.media_id));
+    report.corrupt.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(report)
 }
+
 pub fn decode_opus(file: File) -> Result<Vec<f32>> {
     ensure!(
         file.metadata()?.len() < 16 * 1024 * 1024,
@@ -354,4 +511,183 @@ pub fn decode_opus(file: File) -> Result<Vec<f32>> {
         "invalid final granule"
     );
     Ok(out[skip..final_granule].to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_media_dir(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ma-native-media-{label}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn purge_is_idempotent_and_recovers_from_interrupted_deletion() {
+        let root = temp_media_dir("purge-recovery");
+        let meeting = uuid::Uuid::new_v4().to_string();
+        let source = uuid::Uuid::new_v4().to_string();
+        let samples = vec![0.1f32; 960];
+
+        let mut writer =
+            SegmentWriter::new(root.clone(), meeting.clone(), source.clone(), 0, 10_000_000)
+                .unwrap();
+        writer.position(1_000_000_000);
+        writer.push(&samples).unwrap();
+        let kept = writer.flush().unwrap().unwrap();
+
+        writer.position(2_000_000_000);
+        writer.push(&samples).unwrap();
+        let doomed = writer.flush().unwrap().unwrap();
+
+        // Simulate an interrupted purge where `.purge` marker was written and `.opus` was removed
+        // before `.commit` could be deleted (or vice versa).
+        fs::write(root.join(format!("{}.purge", doomed.media_id)), b"").unwrap();
+        fs::remove_file(root.join(format!("{}.opus", doomed.media_id))).unwrap();
+
+        // Catalog must not expose the doomed segment and must still list the healthy segment.
+        let listed = catalog(&root).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].media_id, kept.media_id);
+        assert!(find_commit(&root, &doomed.media_id).unwrap().is_none());
+
+        // Reconcile must finish cleaning up the interrupted purge and succeed for unrelated media.
+        let reconciled = reconcile(&root).unwrap().items;
+        assert_eq!(reconciled.len(), 1);
+        assert_eq!(reconciled[0].media_id, kept.media_id);
+        assert!(!root.join(format!("{}.commit", doomed.media_id)).exists());
+        assert!(!root.join(format!("{}.purge", doomed.media_id)).exists());
+
+        // Retrying purge on an already-purged segment must succeed idempotently.
+        purge(&root, &doomed.media_id).unwrap();
+        purge(&root, &kept.media_id).unwrap();
+        purge(&root, &kept.media_id).unwrap();
+        assert!(reconcile(&root).unwrap().items.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flush_before_reposition_splits_segments_at_clock_discontinuity() {
+        let root = temp_media_dir("clock-split");
+        let meeting = uuid::Uuid::new_v4().to_string();
+        let source = uuid::Uuid::new_v4().to_string();
+        let samples = vec![0.05f32; 480];
+
+        let mut writer = SegmentWriter::new(root.clone(), meeting, source, 0, 10_000_000).unwrap();
+        let pre_gap_ns = 1_000_000_000u64;
+        let post_gap_ns = 10_000_000_000u64;
+
+        writer.position(pre_gap_ns);
+        writer.push(&samples).unwrap();
+        // On a clock discontinuity, flush the open segment before re-anchoring to post_gap_ns.
+        let first = writer.flush().unwrap().unwrap();
+        writer.position(post_gap_ns);
+        writer.push(&samples).unwrap();
+        let second = writer.flush().unwrap().unwrap();
+
+        assert_eq!(first.start_ns, pre_gap_ns);
+        assert_eq!(first.frame_count, 480);
+        assert_eq!(second.start_ns, post_gap_ns);
+        assert_eq!(second.frame_count, 480);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reconcile_report_isolates_corrupt_entries_and_recovers_healthy_segments() {
+        let root = temp_media_dir("corrupt-isolation");
+        let meeting_a = uuid::Uuid::new_v4().to_string();
+        let meeting_b = uuid::Uuid::new_v4().to_string();
+        let source = uuid::Uuid::new_v4().to_string();
+        let samples = vec![0.08f32; 960];
+
+        let mut writer_a = SegmentWriter::new(
+            root.clone(),
+            meeting_a.clone(),
+            source.clone(),
+            0,
+            10_000_000,
+        )
+        .unwrap();
+        writer_a.position(1_000_000_000);
+        writer_a.push(&samples).unwrap();
+        let missing_payload = writer_a.flush().unwrap().unwrap();
+        writer_a.position(2_000_000_000);
+        writer_a.push(&samples).unwrap();
+        let corrupted_payload = writer_a.flush().unwrap().unwrap();
+
+        let mut writer_b =
+            SegmentWriter::new(root.clone(), meeting_b.clone(), source, 0, 10_000_000).unwrap();
+        writer_b.position(3_000_000_000);
+        writer_b.push(&samples).unwrap();
+        let healthy = writer_b.flush().unwrap().unwrap();
+
+        // 1) Orphaned .commit whose .opus disappeared without a .purge marker.
+        fs::remove_file(root.join(format!("{}.opus", missing_payload.media_id))).unwrap();
+        // 2) Corrupt .opus payload failing hash/decode verification.
+        fs::write(
+            root.join(format!("{}.opus", corrupted_payload.media_id)),
+            b"not-valid-opus",
+        )
+        .unwrap();
+        // 3) Malformed JSON .commit sidecar.
+        let bad_id = uuid::Uuid::new_v4().to_string();
+        fs::write(root.join(format!("{bad_id}.commit")), b"{not-json").unwrap();
+
+        let report = reconcile(&root).unwrap();
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].media_id, healthy.media_id);
+        assert_eq!(report.items[0].meeting_id, meeting_b);
+
+        assert_eq!(report.corrupt.len(), 3);
+        assert!(report.corrupt.iter().any(|entry| {
+            entry.media_id.as_deref() == Some(missing_payload.media_id.as_str())
+                && entry.meeting_id.as_deref() == Some(meeting_a.as_str())
+                && !entry.reason.is_empty()
+        }));
+        assert!(report.corrupt.iter().any(|entry| {
+            entry.media_id.as_deref() == Some(corrupted_payload.media_id.as_str())
+                && entry.meeting_id.as_deref() == Some(meeting_a.as_str())
+                && entry.reason.contains("hash")
+        }));
+        assert!(report.corrupt.iter().any(|entry| {
+            entry.media_id.as_deref() == Some(bad_id.as_str())
+                && entry.meeting_id.is_none()
+                && entry.path == format!("{bad_id}.commit")
+        }));
+
+        let listed = catalog(&root).unwrap();
+        assert!(listed.iter().any(|c| c.media_id == healthy.media_id));
+        assert!(!listed.iter().any(|c| c.media_id == bad_id));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reconcile_report_completes_orphan_purge_marker_without_reporting_corrupt() {
+        let root = temp_media_dir("pending-purge-only");
+        let meeting = uuid::Uuid::new_v4().to_string();
+        let source = uuid::Uuid::new_v4().to_string();
+        let samples = vec![0.05f32; 480];
+
+        let mut writer = SegmentWriter::new(root.clone(), meeting, source, 0, 10_000_000).unwrap();
+        writer.position(1_000_000_000);
+        writer.push(&samples).unwrap();
+        let doomed = writer.flush().unwrap().unwrap();
+
+        // Leave `.purge` + `.opus` with `.commit` already removed.
+        fs::write(root.join(format!("{}.purge", doomed.media_id)), b"").unwrap();
+        fs::remove_file(root.join(format!("{}.commit", doomed.media_id))).unwrap();
+
+        let report = reconcile(&root).unwrap();
+        assert!(report.items.is_empty());
+        assert!(report.corrupt.is_empty());
+        assert!(!root.join(format!("{}.opus", doomed.media_id)).exists());
+        assert!(!root.join(format!("{}.purge", doomed.media_id)).exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

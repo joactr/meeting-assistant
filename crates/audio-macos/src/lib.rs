@@ -1,7 +1,7 @@
 //! Experimental, untested macOS 15+ CoreAudio/ScreenCaptureKit helper backend.
-use anyhow::{ensure, Result};
+use anyhow::Result;
 use audio_core::*;
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 pub struct MacBackend {
     helper: PathBuf,
 }
@@ -12,12 +12,7 @@ impl MacBackend {
 }
 impl CaptureBackend for MacBackend {
     fn devices(&self) -> Result<Vec<Device>> {
-        let out = Command::new(&self.helper).arg("devices").output()?;
-        ensure!(
-            out.status.success(),
-            "CoreAudio enumeration/permission failed"
-        );
-        Ok(serde_json::from_slice(&out.stdout)?)
+        audio_core::helper::devices(&self.helper, "CoreAudio enumeration/permission failed")
     }
     fn start(
         &self,

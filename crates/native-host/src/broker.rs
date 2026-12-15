@@ -9,7 +9,9 @@ use axum::{
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 use subtle::ConstantTimeEq;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
+type DecodeJobMap =
+    std::collections::HashMap<String, (Arc<std::sync::atomic::AtomicBool>, Arc<Notify>)>;
 #[derive(Clone)]
 pub struct Broker {
     pub engine: Arc<RwLock<Option<Arc<crate::supervisor::Engine>>>>,
@@ -21,7 +23,7 @@ pub struct Broker {
     pub events: crate::Events,
     token: Arc<zeroize::Zeroizing<String>>,
     pub playback: Arc<Mutex<Option<native_media::playback::Playback>>>,
-    decode_jobs: Arc<Mutex<std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>>>,
+    decode_jobs: Arc<Mutex<DecodeJobMap>>,
 }
 impl Broker {
     pub fn new(
@@ -203,41 +205,52 @@ impl Broker {
                             .into_owned(),
                     )
                 } else {
-                    let id = required(&payload, "media_id")?;
-                    uuid::Uuid::parse_str(id)?;
-                    let catalog = native_media::reconcile(&self.media_root)?;
-                    let commit = catalog
-                        .iter()
-                        .find(|c| c.media_id == id)
-                        .ok_or_else(|| anyhow::anyhow!("retained media unavailable"))?;
-                    (
-                        std::fs::File::open(native_media::scoped_path(
-                            &self.media_root,
-                            &commit.relative_path,
-                        )?)?,
-                        format!("{id}.opus"),
-                    )
+                    let id = required(&payload, "media_id")?.to_owned();
+                    let media_root = self.media_root.clone();
+                    let (path, name) = tokio::task::spawn_blocking(move || -> Result<_> {
+                        let commit = native_media::find_commit(&media_root, &id)?
+                            .ok_or_else(|| anyhow::anyhow!("retained media unavailable"))?;
+                        let path = native_media::verify_commit(&media_root, &commit)?;
+                        Ok((path, format!("{id}.opus")))
+                    })
+                    .await??;
+                    (std::fs::File::open(path)?, name)
                 };
                 let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let done = Arc::new(tokio::sync::Notify::new());
                 {
                     let mut jobs = self.decode_jobs.lock().await;
                     ensure!(
                         jobs.len() < 2 && !jobs.contains_key(&job),
                         "native decoder is busy"
                     );
-                    jobs.insert(job.clone(), cancel.clone());
+                    jobs.insert(job.clone(), (cancel.clone(), done.clone()));
                 }
                 let result = tokio::task::spawn_blocking(move || {
                     crate::decode::decode(&root, file, name, relative, cancel)
                 })
                 .await;
                 self.decode_jobs.lock().await.remove(&job);
+                done.notify_waiters();
                 result?
             }
             "media.decode_cancel" => {
-                let jobs = self.decode_jobs.lock().await;
-                if let Some(cancel) = jobs.get(required(&payload, "job_id")?) {
-                    cancel.store(true, std::sync::atomic::Ordering::Release);
+                let id = required(&payload, "job_id")?;
+                let wait_done = {
+                    let jobs = self.decode_jobs.lock().await;
+                    jobs.get(id).map(|(cancel, done)| {
+                        cancel.store(true, std::sync::atomic::Ordering::Release);
+                        done.clone()
+                    })
+                };
+                if let Some(done) = wait_done {
+                    // Wait for the blocking decoder to observe cancellation, close its output
+                    // handle, and remove its job entry before returning.
+                    let notified = done.notified();
+                    if self.decode_jobs.lock().await.contains_key(id) {
+                        let _ = tokio::time::timeout(std::time::Duration::from_secs(15), notified)
+                            .await;
+                    }
                 }
                 Ok(json!({"cancelled":true}))
             }
@@ -298,20 +311,20 @@ impl Broker {
             "native.capture.stop" => self.capture.lock().await.stop(),
             "native.capture.devices" => Ok(json!({"items":self.capture.lock().await.devices()?})),
             "native.media.reconcile" => {
-                Ok(json!({"items":native_media::reconcile(&self.media_root)?}))
+                let media_root = self.media_root.clone();
+                let report =
+                    tokio::task::spawn_blocking(move || native_media::reconcile(&media_root))
+                        .await??;
+                Ok(serde_json::to_value(report)?)
             }
             "native.media.purge" => {
                 if let Some(player) = self.playback.lock().await.as_ref() {
                     player.close()?;
                 }
-                let id = required(&payload, "media_id")?;
-                uuid::Uuid::parse_str(id)?;
-                let path = native_media::scoped_path(&self.media_root, &format!("{id}.opus"))?;
-                std::fs::remove_file(path)?;
-                let sidecar = self.media_root.join(format!("{id}.commit"));
-                if sidecar.exists() {
-                    std::fs::remove_file(sidecar)?;
-                }
+                let id = required(&payload, "media_id")?.to_owned();
+                let media_root = self.media_root.clone();
+                tokio::task::spawn_blocking(move || native_media::purge(&media_root, &id))
+                    .await??;
                 Ok(json!({"purged":true}))
             }
             "native.notify" => {
@@ -338,6 +351,56 @@ impl Broker {
     }
     pub async fn media_playback(&self, request: Value) -> Result<Value> {
         let op = required(&request, "operation")?;
+        let prepared_play = if op == "play" {
+            ensure!(
+                !self.capture.lock().await.active,
+                "Replay is paused during capture to prevent feedback"
+            );
+            let id = required(&request, "media_id")?.to_owned();
+            uuid::Uuid::parse_str(&id)?;
+            let position_arg = request["position_ms"].as_u64();
+            let end_arg = request["end_ms"].as_u64();
+            let media_root = self.media_root.clone();
+            let (segments, position, end) = tokio::task::spawn_blocking(move || -> Result<_> {
+                let selected = native_media::find_commit(&media_root, &id)?
+                    .ok_or_else(|| anyhow::anyhow!("Media unavailable or expired"))?;
+                let position = position_arg
+                    .unwrap_or_else(|| (selected.start_ns / 1_000_000).saturating_sub(1000));
+                let meeting = selected.meeting_id.clone();
+                let segments: Vec<_> = native_media::catalog(&media_root)?
+                    .into_iter()
+                    .filter(|c| c.meeting_id == meeting)
+                    .collect();
+                let final_ms = segments
+                    .iter()
+                    .map(|c| c.start_ns / 1_000_000 + c.frame_count.div_ceil(48))
+                    .max()
+                    .unwrap_or(position);
+                let end = end_arg.unwrap_or(final_ms).min(final_ms);
+                ensure!(position < end, "Playback interval has no retained timeline");
+                // Verify only the segments overlapping the requested interval, off the async executor.
+                let req_begin = position * 48;
+                let req_end = end * 48;
+                for c in &segments {
+                    let seg_begin = (c.start_ns as u128 * 48000 / 1_000_000_000) as u64;
+                    let seg_end = seg_begin + c.frame_count;
+                    if seg_begin < req_end && seg_end > req_begin {
+                        native_media::verify_commit(&media_root, c)?;
+                    }
+                }
+                Ok((segments, position, end))
+            })
+            .await??;
+            let muted: Vec<String> = request
+                .get("muted_sources")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()?
+                .unwrap_or_default();
+            let solo = request["solo_source"].as_str().map(str::to_owned);
+            Some((segments, position, end, muted, solo))
+        } else {
+            None
+        };
         let mut guard = self.playback.lock().await;
         if guard.is_none() {
             if op == "state" || op == "close" || op == "pause" {
@@ -365,34 +428,7 @@ impl Broker {
                     !self.capture.lock().await.active,
                     "Replay is paused during capture to prevent feedback"
                 );
-                let id = required(&request, "media_id")?;
-                uuid::Uuid::parse_str(id)?;
-                let catalog = native_media::reconcile(&self.media_root)?;
-                let selected = catalog
-                    .iter()
-                    .find(|c| c.media_id == id)
-                    .ok_or_else(|| anyhow::anyhow!("Media unavailable or expired"))?;
-                let position = request["position_ms"]
-                    .as_u64()
-                    .unwrap_or_else(|| (selected.start_ns / 1_000_000).saturating_sub(1000));
-                let meeting = selected.meeting_id.clone();
-                let segments: Vec<_> = catalog
-                    .into_iter()
-                    .filter(|c| c.meeting_id == meeting)
-                    .collect();
-                let final_ms = segments
-                    .iter()
-                    .map(|c| c.start_ns / 1_000_000 + c.frame_count.div_ceil(48))
-                    .max()
-                    .unwrap_or(position);
-                let end = request["end_ms"].as_u64().unwrap_or(final_ms).min(final_ms);
-                ensure!(position < end, "Playback interval has no retained timeline");
-                let muted: Vec<String> = request
-                    .get("muted_sources")
-                    .map(|v| serde_json::from_value(v.clone()))
-                    .transpose()?
-                    .unwrap_or_default();
-                let solo = request["solo_source"].as_str().map(str::to_owned);
+                let (segments, position, end, muted, solo) = prepared_play.unwrap();
                 player.load(
                     native_media::playback::Plan {
                         root: self.media_root.clone(),

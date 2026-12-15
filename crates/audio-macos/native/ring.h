@@ -9,4 +9,8 @@ int ma_overflow(void);
 void ma_error(void);
 void ma_ready(void);
 int ma_is_ready(void);
+void ma_request_stop(void);
+int ma_stop_requested(void);
+void ma_finish_producer(void);
+int ma_producer_finished(void);
 #endif

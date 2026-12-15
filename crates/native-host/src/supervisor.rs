@@ -90,73 +90,106 @@ impl Engine {
             cmd.creation_flags(0x00000004 | 0x08000000);
         }
         let mut child = cmd.spawn().context("starting bundled engine")?;
-        #[cfg(windows)]
-        let job = Job::assign(&child)?;
-        #[cfg(windows)]
-        unsafe {
-            #[link(name = "ntdll")]
-            unsafe extern "system" {
-                fn NtResumeProcess(process: *mut core::ffi::c_void) -> i32;
-            }
-            ensure!(
-                NtResumeProcess(
-                    child
-                        .raw_handle()
-                        .context("engine process handle missing")?
-                ) >= 0,
-                "could not resume supervised engine"
-            );
-        }
-        let frame = json!({"token":token.as_str(),"protocol_major":1,"build_id":launch.build_id,"workspace":launch.workspace,"host_port":launch.host_port});
         #[cfg(unix)]
-        let frame = {
-            let mut frame = frame;
-            frame["engine_executable"] = json!(launch.executable);
-            frame["engine_arguments"] = json!(launch.arguments);
-            frame
-        };
-        let mut input = child.stdin.take().context("launch input pipe")?;
-        input.write_all(&serde_json::to_vec(&frame)?).await?;
-        input.write_all(b"\n").await?;
-        input.flush().await?;
-        #[cfg(windows)]
-        input.shutdown().await?;
-        let stdout = child.stdout.take().context("ready pipe")?;
-        let mut reader = BufReader::new(stdout);
-        let ready = tokio::time::timeout(Duration::from_secs(120), async {
-            let mut bytes = Vec::with_capacity(1024);
-            loop {
-                let mut byte = [0];
-                tokio::io::AsyncReadExt::read_exact(&mut reader, &mut byte).await?;
-                if byte[0] == b'\n' {
-                    break;
+        let mut pgrp_guard = UnixPgrpGuard::new(child.id());
+        let init = async {
+            #[cfg(windows)]
+            let job = Job::assign(&child)?;
+            #[cfg(windows)]
+            unsafe {
+                #[link(name = "ntdll")]
+                unsafe extern "system" {
+                    fn NtResumeProcess(process: *mut core::ffi::c_void) -> i32;
                 }
-                ensure!(bytes.len() < 65536, "oversize ready frame");
-                bytes.push(byte[0]);
+                ensure!(
+                    NtResumeProcess(
+                        child
+                            .raw_handle()
+                            .context("engine process handle missing")?
+                    ) >= 0,
+                    "could not resume supervised engine"
+                );
             }
-            Ok::<Ready, anyhow::Error>(serde_json::from_slice(&bytes)?)
-        })
-        .await??;
-        ensure!(
-            ready.protocol_major == 1
-                && ready.build_id == launch.build_id
-                && ready.pid > 0
-                && ready.http_port > 0
-                && ready.audio_port > 0,
-            "incompatible bundled engine readiness"
-        );
-        #[cfg(windows)]
-        ensure!(
-            job.contains(ready.pid)?,
-            "readiness PID escaped the supervised engine Job Object"
-        );
-        #[cfg(unix)]
-        unsafe {
+            let frame = json!({"token":token.as_str(),"protocol_major":1,"build_id":launch.build_id,"workspace":launch.workspace,"host_port":launch.host_port});
+            #[cfg(unix)]
+            let frame = {
+                let mut frame = frame;
+                frame["engine_executable"] = json!(launch.executable);
+                frame["engine_arguments"] = json!(launch.arguments);
+                frame
+            };
+            let mut input = child.stdin.take().context("launch input pipe")?;
+            input.write_all(&serde_json::to_vec(&frame)?).await?;
+            input.write_all(b"\n").await?;
+            input.flush().await?;
+            #[cfg(windows)]
+            input.shutdown().await?;
+            let stdout = child.stdout.take().context("ready pipe")?;
+            let mut reader = BufReader::new(stdout);
+            let ready = tokio::time::timeout(Duration::from_secs(120), async {
+                let mut bytes = Vec::with_capacity(1024);
+                loop {
+                    let mut byte = [0];
+                    tokio::io::AsyncReadExt::read_exact(&mut reader, &mut byte).await?;
+                    if byte[0] == b'\n' {
+                        break;
+                    }
+                    ensure!(bytes.len() < 65536, "oversize ready frame");
+                    bytes.push(byte[0]);
+                }
+                Ok::<Ready, anyhow::Error>(serde_json::from_slice(&bytes)?)
+            })
+            .await??;
             ensure!(
-                libc::getpgid(ready.pid as i32) == child.id().unwrap_or(0) as i32,
-                "engine escaped supervised process group"
+                ready.protocol_major == 1
+                    && ready.build_id == launch.build_id
+                    && ready.pid > 0
+                    && ready.http_port > 0
+                    && ready.audio_port > 0,
+                "incompatible bundled engine readiness"
             );
+            #[cfg(windows)]
+            ensure!(
+                job.contains(ready.pid)?,
+                "readiness PID escaped the supervised engine Job Object"
+            );
+            #[cfg(unix)]
+            unsafe {
+                ensure!(
+                    libc::getpgid(ready.pid as i32) == child.id().unwrap_or(0) as i32,
+                    "engine escaped supervised process group"
+                );
+            }
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(30))
+                .build()?;
+            #[cfg(windows)]
+            {
+                Ok::<_, anyhow::Error>((ready, reader, client, job))
+            }
+            #[cfg(unix)]
+            {
+                Ok::<_, anyhow::Error>((ready, reader, client, input))
+            }
         }
+        .await;
+        let (ready, mut reader, client, platform_guard) = match init {
+            Ok(ok) => ok,
+            Err(err) => {
+                #[cfg(unix)]
+                {
+                    pgrp_guard.kill_now();
+                    pgrp_guard.disarm();
+                }
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(err);
+            }
+        };
+        #[cfg(unix)]
+        pgrp_guard.disarm();
         tokio::spawn(async move {
             let mut bytes = [0u8; 4096];
             loop {
@@ -170,15 +203,11 @@ impl Engine {
             ready,
             token,
             child: Mutex::new(child),
-            client: reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(30))
-                .build()?,
+            client,
             #[cfg(windows)]
-            _job: job,
+            _job: platform_guard,
             #[cfg(unix)]
-            _keepalive: Mutex::new(input),
+            _keepalive: Mutex::new(platform_guard),
         }))
     }
     pub fn fresh_token() -> zeroize::Zeroizing<String> {
@@ -280,11 +309,41 @@ impl Engine {
         if let Some(pid) = child.id() {
             unsafe {
                 libc::kill(-(pid as i32), libc::SIGTERM);
+                libc::kill(-(pid as i32), libc::SIGKILL);
             }
         }
-        child.kill().await?;
+        let _ = child.kill().await;
         child.wait().await?;
         Ok(())
+    }
+}
+
+#[cfg(unix)]
+struct UnixPgrpGuard {
+    pgid: Option<i32>,
+}
+#[cfg(unix)]
+impl UnixPgrpGuard {
+    fn new(pid: Option<u32>) -> Self {
+        Self {
+            pgid: pid.and_then(|p| i32::try_from(p).ok()).filter(|&p| p > 0),
+        }
+    }
+    fn kill_now(&self) {
+        if let Some(pgid) = self.pgid {
+            unsafe {
+                libc::kill(-pgid, libc::SIGKILL);
+            }
+        }
+    }
+    fn disarm(&mut self) {
+        self.pgid = None;
+    }
+}
+#[cfg(unix)]
+impl Drop for UnixPgrpGuard {
+    fn drop(&mut self) {
+        self.kill_now();
     }
 }
 #[cfg(windows)]

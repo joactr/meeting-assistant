@@ -1,21 +1,53 @@
 //! Experimental helper stdout is an inherited, bounded PCM/hardware-clock pipe.
 use crate::*;
 use std::{
-    io::Read,
-    process::{Child, Command, Stdio},
+    io::{Read, Write},
+    path::Path,
+    process::{Child, ChildStdin, Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
+const STOP_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
+
+pub fn devices(executable: &Path, failure_message: &str) -> Result<Vec<Device>> {
+    let out = Command::new(executable).arg("devices").output()?;
+    ensure!(out.status.success(), "{failure_message}");
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
 pub struct HelperStream {
     child: Child,
+    stdin: Option<ChildStdin>,
     reader: Option<JoinHandle<Result<()>>>,
     expected_exit: Arc<AtomicBool>,
 }
 impl CaptureStream for HelperStream {
     fn stop(&mut self) -> Result<()> {
         self.expected_exit.store(true, Ordering::Release);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // Request cooperative stop by writing a stop byte and closing stdin so the helper
+        // halts production, drains its native ring & resampler tail, and closes stdout.
+        if let Some(mut stdin) = self.stdin.take() {
+            let _ = stdin.write_all(b"stop\n");
+            let _ = stdin.flush();
+            drop(stdin);
+        }
+        let deadline = Instant::now() + STOP_DRAIN_TIMEOUT;
+        let mut exited = false;
+        while Instant::now() < deadline {
+            match self.child.try_wait() {
+                Ok(Some(_)) => {
+                    exited = true;
+                    break;
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(10)),
+                Err(_) => break,
+            }
+        }
+        if !exited {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
@@ -28,7 +60,7 @@ impl Drop for HelperStream {
     }
 }
 pub fn start(
-    executable: &std::path::Path,
+    executable: &Path,
     key: &str,
     kind: SourceKind,
     ring: Arc<Ring>,
@@ -43,10 +75,11 @@ pub fn start(
                 "system"
             },
         ])
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
+    let stdin = child.stdin.take();
     let mut stdout = child
         .stdout
         .take()
@@ -112,14 +145,16 @@ pub fn start(
         }
         result
     });
-    match ready_rx.recv_timeout(std::time::Duration::from_secs(15)) {
+    match ready_rx.recv_timeout(Duration::from_secs(15)) {
         Ok(()) => Ok(Box::new(HelperStream {
             child,
+            stdin,
             reader: Some(reader),
             expected_exit,
         })),
         Err(error) => {
             expected_exit.store(true, Ordering::Release);
+            drop(stdin);
             let _ = child.kill();
             let _ = child.wait();
             let failure = reader

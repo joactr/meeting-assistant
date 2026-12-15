@@ -11,6 +11,7 @@ pub mod export;
 pub mod grants;
 pub mod oauth;
 pub mod preferences;
+pub mod relay;
 pub mod supervisor;
 pub mod vault;
 use anyhow::{ensure, Result};

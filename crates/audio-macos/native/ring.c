@@ -16,6 +16,10 @@ int ma_pop(float *samples,uint32_t *frames,uint32_t *rate,uint64_t *position,uin
 int ma_overflow(void){return atomic_exchange(&overflow,0);}
 void ma_error(void){atomic_store(&overflow,1);}
 
-static _Atomic uint32_t ready;
+static _Atomic uint32_t ready,stop_req,producer_done;
 void ma_ready(void){atomic_store_explicit(&ready,1,memory_order_release);}
 int ma_is_ready(void){return atomic_load_explicit(&ready,memory_order_acquire);}
+void ma_request_stop(void){atomic_store_explicit(&stop_req,1,memory_order_release);}
+int ma_stop_requested(void){return atomic_load_explicit(&stop_req,memory_order_acquire);}
+void ma_finish_producer(void){atomic_store_explicit(&producer_done,1,memory_order_release);}
+int ma_producer_finished(void){return atomic_load_explicit(&producer_done,memory_order_acquire);}
