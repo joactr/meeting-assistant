@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Shortcuts dialog columns aligned (Ctrl+,). The brand hides below 48rem. New tokens: reading size, compact control height, transcript gutter.
 
 ### Fixed
+- Linux and macOS type checks no longer look for the Windows-only binary file flag during workspace migration.
 - Search and Quick find jump to the matched transcript line rather than the start of its surrounding passage. Meaning-only matches show an approximate interval.
 - Post-meeting briefings use the selected meeting and agenda and display the saved analysis. **Generate now** saves a manual digest without advancing the schedule or sending it. Upcoming events exclude ended and cancelled occurrences.
 - Deleting a recording, deleting its meeting or expiring audio now removes the recovery metadata too. On restart, damaged segments are listed in diagnostics without blocking other recordings.

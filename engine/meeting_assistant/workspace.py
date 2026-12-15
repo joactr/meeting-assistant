@@ -348,7 +348,7 @@ class Workspace(Store):
         temporary = self.root / f"secrets.{uuid.uuid4().hex}.tmp"
         payload = json.dumps(secrets).encode("utf-8")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        if hasattr(os, "O_BINARY"):
+        if sys.platform == "win32":
             flags |= os.O_BINARY
         fd = os.open(temporary, flags, 0o600)
         try:
