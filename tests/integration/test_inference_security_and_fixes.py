@@ -1474,7 +1474,7 @@ async def test_promote_result_rejects_after_voice_profile_adopt_and_allows_uncha
             "policy_hash": latest["policy_hash"],
         },
         meeting_id=meeting["id"],
-        idempotency_key="promote-stale-speaker-1",
+        idempotency_key="before-adopt",
     )
     await execute_analysis(workspace, job1)
     candidates = workspace.list("analysis_results", {"state": "candidate"})
@@ -1509,7 +1509,7 @@ async def test_promote_result_rejects_after_voice_profile_adopt_and_allows_uncha
             "policy_hash": latest_after_adopt["policy_hash"],
         },
         meeting_id=meeting["id"],
-        idempotency_key="promote-fresh-speaker-2",
+        idempotency_key="after-adopt",
     )
     await execute_analysis(workspace, job2)
     fresh_candidates = [

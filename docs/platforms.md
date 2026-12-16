@@ -26,6 +26,11 @@ screen/audio and microphone permissions; do not retain screen frames. Exclude
 application replay from system capture. Permission denial/revocation must be
 reported with OS-appropriate recovery instructions.
 
+Semantic search requires a Python build with loadable SQLite extensions. As in
+CI, run `brew install python@3.12` and set
+`export UV_PYTHON="$(brew --prefix python@3.12)/bin/python3.12"` before bootstrap.
+Without extension support, the engine falls back to keyword search.
+
 No macOS hardware or installed-surface validation has been performed in the
 current environment. A successful compile is not native capture acceptance.
 Public binaries additionally need actual Developer ID signing, hardened
