@@ -168,9 +168,23 @@ not evidence of a successful draft, public asset download or installed update.
 ## Runtime artifact approval
 
 `uv run --project engine python workers/build.py FAMILY --repository OWNER/RUNTIME_REPO --accept-runtime-license --output artifacts/runtimes`
-builds an unsigned target-native CPU archive and inventories its actual license
+builds an unsigned target-native archive and inventories its actual license
 files and linked codec libraries. It does not acquire weights or approve
 redistribution. Destination directories are never overwritten.
+
+On Windows, the inventory includes the CPython license from the interpreter
+installation and version-matched OpenSSL notices. `workers/supplemental-notices.json`
+contains upstream texts and source links by exact package version, including
+ONNX Runtime 1.28.2 for the Sherpa 2.0.4 Windows wheel. When changing a wheel,
+check its actual native binaries and refresh the corresponding notices. Pin
+the reviewed JSON file's SHA-256 in `workers/notices.py` so the build provenance
+changes too. A new version does not inherit the old package's notices.
+
+The environment inventory also covers build tools. Match it against the ZIP's
+`runtime-manifest.json` and inspect bundled libraries separately. Check Microsoft
+redistribution rights, NVIDIA's version-specific list of redistributable files,
+and corresponding sources for FFmpeg and libsndfile where included. A license
+file alone does not establish these rights or supply the corresponding source.
 
 Review the resulting archive, then supply a separate JSON review containing
 `approved: true`, its exact `artifact_sha256`, `reviewer`, and an `evidence`

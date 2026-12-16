@@ -50,6 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Shortcuts dialog columns aligned (Ctrl+,). The brand hides below 48rem. New tokens: reading size, compact control height, transcript gutter.
 
 ### Fixed
+- Windows runtime packs include interpreter and supplemental dependency notices. CPU Whisper no longer ships cuDNN, and the CUDA pack excludes NVIDIA development headers.
+- Updated the desktop build dependency `semver` to 6.3.2. The speaker adoption test now uses distinct before/after labels without tripping Gitleaks.
 - Linux and macOS type checks no longer look for the Windows-only binary file flag during workspace migration.
 - Search and Quick find jump to the matched transcript line rather than the start of its surrounding passage. Meaning-only matches show an approximate interval.
 - Post-meeting briefings use the selected meeting and agenda and display the saved analysis. **Generate now** saves a manual digest without advancing the schedule or sending it. Upcoming events exclude ended and cancelled occurrences.

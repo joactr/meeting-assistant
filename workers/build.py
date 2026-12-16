@@ -216,9 +216,13 @@ def main():
     package = dist / f"meeting-{runtime_family}"
     # C headers are never loaded at runtime; they also create the deepest paths
     # in the tree (Windows MAX_PATH failures on long usernames).
-    torch_include = package / "_internal" / "torch" / "include"
-    if torch_include.is_dir():
-        shutil.rmtree(torch_include)
+    internal = package / "_internal"
+    for headers in (internal / "torch/include", *internal.glob("nvidia/*/include")):
+        if headers.is_dir():
+            shutil.rmtree(headers)
+    if args.family == "whisper":
+        # The Windows CTranslate2 wheel also ships cuDNN in CPU environments.
+        (internal / "ctranslate2/cudnn64_9.dll").unlink(missing_ok=True)
     notices = subprocess.run(
         [
             uv,
