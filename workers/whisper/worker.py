@@ -25,6 +25,14 @@ def _expose_bundled_cuda_libraries() -> None:
 
 class WhisperRuntime:
     def __init__(self, model_directory: Path, options: dict):
+        try:
+            import av  # noqa: F401
+        except ImportError:
+            # Packs omit PyAV (FFmpeg with GPL x264/x265): this worker only passes PCM
+            # arrays, and faster_whisper imports av solely for file decoding.
+            import types
+
+            sys.modules["av"] = types.ModuleType("av")
         from faster_whisper import WhisperModel
 
         self.np = np

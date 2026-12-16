@@ -57,8 +57,11 @@ def main():
                 },
             ]
         )
+    excluded = {arg.removeprefix("--exclude=") for arg in sys.argv[1:]}
     for distribution in sorted(distributions(), key=lambda value: value.metadata.get("Name", "")):
         name = distribution.metadata["Name"]
+        if name in excluded:
+            continue
         license_files = extra(name, distribution.version)
         for file in distribution.files or []:
             lowered = str(file).lower()
@@ -78,13 +81,7 @@ def main():
                 "license_files": license_files,
             }
         )
-    native = {}
-    try:
-        import av
-
-        native["pyav_linked_libraries"] = av.library_versions
-    except ImportError:
-        pass
+    native: dict[str, object] = {}
     print(
         json.dumps(
             {

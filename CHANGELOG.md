@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Windows runtime packs include interpreter and supplemental dependency notices. CPU Whisper no longer ships cuDNN, and the CUDA pack excludes NVIDIA development headers.
+- Whisper packs no longer ship PyAV's FFmpeg (including GPL x264/x265), Phonon no longer ships libsndfile, and Windows packs no longer copy the OS-provided UCRT and API-set DLLs.
 - Updated the desktop build dependency `semver` to 6.3.2. The speaker adoption test now uses distinct before/after labels without tripping Gitleaks.
 - Linux and macOS type checks no longer look for the Windows-only binary file flag during workspace migration.
 - Search and Quick find jump to the matched transcript line rather than the start of its surrounding passage. Meaning-only matches show an approximate interval.

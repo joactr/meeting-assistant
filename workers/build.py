@@ -20,12 +20,11 @@ import zipfile
 from pathlib import Path
 
 FAMILIES = {
-    "whisper": ["faster_whisper", "ctranslate2", "av"],
+    "whisper": ["faster_whisper", "ctranslate2"],
     # Optional GPU variant of the same worker protocol/source; CUDA libraries are never in the installer.
     "whisper-cuda": [
         "faster_whisper",
         "ctranslate2",
-        "av",
         "nvidia.cublas",
         "nvidia.cudnn",
         "nvidia.cuda_nvrtc",
@@ -44,6 +43,14 @@ FAMILIES = {
     ],
     "embeddings": ["onnxruntime", "tokenizers"],
     "azure-speech": ["azure.cognitiveservices.speech"],
+}
+# Distributions present in a worker lock but never used by the worker, which only
+# receives decoded PCM. Keeping them out drops GPL x264/x265 (PyAV's FFmpeg) and
+# LGPL LAME/mpg123 (soundfile's libsndfile) from the redistributed archives.
+UNSHIPPED: dict[str, dict[str, list[str]]] = {
+    "whisper": {"av": ["av"]},
+    "whisper-cuda": {"av": ["av"]},
+    "phonon": {"soundfile": ["soundfile", "_soundfile_data"]},
 }
 
 
@@ -211,6 +218,10 @@ def main():
     ]
     for module in FAMILIES[args.family]:
         command.extend(["--collect-all", module])
+    unshipped = UNSHIPPED.get(args.family, {})
+    for modules in unshipped.values():
+        for module in modules:
+            command.extend(["--exclude-module", module])
     command.extend(["--collect-all", "numpy", str(worker_source)])
     subprocess.run(command, check=True, cwd=root, env=environment)
     package = dist / f"meeting-{runtime_family}"
@@ -223,6 +234,17 @@ def main():
     if args.family == "whisper":
         # The Windows CTranslate2 wheel also ships cuDNN in CPU environments.
         (internal / "ctranslate2/cudnn64_9.dll").unlink(missing_ok=True)
+    for modules in unshipped.values():
+        for module in modules:
+            if (internal / module).exists():
+                raise RuntimeError(f"Excluded module {module} was still frozen")
+    if target == "windows":
+        # UCRT and API-set DLLs are Windows 10+ OS components, not on the VS 2022
+        # REDIST list; PyInstaller copies them from the build host.
+        for path in list(package.rglob("*.dll")):
+            name = path.name.lower()
+            if name.startswith("api-ms-win-") or name == "ucrtbase.dll":
+                path.unlink()
     notices = subprocess.run(
         [
             uv,
@@ -234,6 +256,7 @@ def main():
             "build",
             "python",
             str(root / "workers/notices.py"),
+            *(f"--exclude={name}" for name in unshipped),
         ],
         check=True,
         cwd=root,

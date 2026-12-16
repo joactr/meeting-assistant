@@ -181,10 +181,13 @@ the reviewed JSON file's SHA-256 in `workers/notices.py` so the build provenance
 changes too. A new version does not inherit the old package's notices.
 
 The environment inventory also covers build tools. Match it against the ZIP's
-`runtime-manifest.json` and inspect bundled libraries separately. Check Microsoft
-redistribution rights, NVIDIA's version-specific list of redistributable files,
-and corresponding sources for FFmpeg and libsndfile where included. A license
-file alone does not establish these rights or supply the corresponding source.
+`runtime-manifest.json` and inspect bundled libraries separately. Packs exclude
+distributions the workers never use (`UNSHIPPED` in `workers/build.py`): PyAV
+with its GPL FFmpeg build in Whisper, and soundfile with LGPL libsndfile in
+Phonon. Windows packs also drop `ucrtbase.dll` and `api-ms-win-*.dll`, which
+Windows 10+ provides. Check Microsoft redistribution rights for the remaining
+Visual C++ runtime DLLs and NVIDIA's version-specific list of redistributable
+files. A license file alone does not establish these rights.
 
 Review the resulting archive, then supply a separate JSON review containing
 `approved: true`, its exact `artifact_sha256`, `reviewer`, and an `evidence`
