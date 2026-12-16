@@ -179,6 +179,12 @@ def main():
         encoding="utf-8",
     ).stdout.strip()
     worker_source = root / "workers" / runtime_family / "worker.py"
+    # PyInstaller copies deeply nested Torch licenses before we can trim headers.
+    # Keep the extended path for collection, hashing and ZIP reads, never for ZIP names.
+    dist = output / "package"
+    if os.name == "nt" and not str(dist).startswith("\\\\?\\"):
+        path = str(dist)
+        dist = Path("\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path)
     command = [
         uv,
         "run",
@@ -197,7 +203,7 @@ def main():
         "--paths",
         str(root / "engine"),
         "--distpath",
-        str(output / "package"),
+        str(dist),
         "--workpath",
         str(output / "build"),
         "--specpath",
@@ -207,7 +213,7 @@ def main():
         command.extend(["--collect-all", module])
     command.extend(["--collect-all", "numpy", str(worker_source)])
     subprocess.run(command, check=True, cwd=root, env=environment)
-    package = output / "package" / f"meeting-{runtime_family}"
+    package = dist / f"meeting-{runtime_family}"
     # C headers are never loaded at runtime; they also create the deepest paths
     # in the tree (Windows MAX_PATH failures on long usernames).
     torch_include = package / "_internal" / "torch" / "include"

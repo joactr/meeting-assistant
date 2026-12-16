@@ -42,6 +42,11 @@ authored artifact-bound license review files (`<catalog filename>.review.json`) 
 `MEETING_RUNTIME_LICENSE_AUDIT_DIRECTORY` (default `MEETING_RELEASE_KEYS/reviews`)
 for any rebuilt runtime packs. Run `just check` and `just test` first; the script does not.
 
+On Windows the runtime builder uses extended paths to collect and archive deep
+license trees, including those in Torch distributions. ZIP entries stay relative.
+Rerunning the same release after review reuses matching archives from
+`artifacts/release-local/runtimes/`; changed inputs invalidate the matching review.
+
 Windows builds prioritize System32 Visual C runtimes over unrelated SDK DLLs
 on PATH. Worker NumPy imports must precede the control-input reader: importing
 its native extension while that reader blocks on stdin reproduced a deadlock.

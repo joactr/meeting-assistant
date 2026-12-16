@@ -235,6 +235,16 @@ def _reusable_pack(
     return folder
 
 
+def _remove_staged_tree(folder: Path) -> None:
+    if not folder.exists():
+        return
+    # Collecting Torch with extended paths also requires them during cleanup.
+    if os.name == "nt" and not str(folder).startswith("\\\\?\\"):
+        path = str(folder.absolute())
+        folder = Path("\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path)
+    shutil.rmtree(folder)
+
+
 def _ensure_built_pack(
     family: str,
     version: str,
@@ -264,7 +274,7 @@ def _ensure_built_pack(
 
     output = STAGE / "runtimes"
     folder = output / f"{family}-{version}-{PLATFORM}"
-    shutil.rmtree(folder, ignore_errors=True)
+    _remove_staged_tree(folder)
     py(
         str(ROOT / "workers/build.py"),
         family,
@@ -374,7 +384,7 @@ def main(version: str | None) -> None:
 
     resume_state = _load_resume_state(version, runtime_repo)
     if resume_state is None:
-        shutil.rmtree(STAGE, ignore_errors=True)
+        _remove_staged_tree(STAGE)
 
     current_inputs = {
         family: build_inputs(family, worker_python=_worker_python_version(family))

@@ -420,12 +420,19 @@ def test_release_local_rebuilds_if_staged_archive_digest_mismatches_resume_state
         / f"stt-{target_version}-{release_local.PLATFORM}.zip"
     )
     staged_zip.write_bytes(b"corrupted-bytes")
+    # A failed Torch build can leave license directories beyond Windows MAX_PATH.
+    if sys.platform == "win32":
+        package = Path("\\\\?\\" + str(staged_zip.parent)) / "package"
+        license_file = package.joinpath(*(["third_party", "composable_kernel"] * 8), "LICENSE")
+        license_file.parent.mkdir(parents=True)
+        license_file.write_text("previous build", encoding="utf-8")
 
     # Second run detects the mismatch and rebuilds instead of trusting the tampered archive.
     state["build_payload"] = b"rebuilt-clean-bytes"
     rebuilt_sha = hashlib.sha256(b"rebuilt-clean-bytes").hexdigest()
     with pytest.raises(tooling_run.GateError, match=rebuilt_sha):
         release_local.main(target_version)
+    assert not (staged_zip.parent / "package").exists()
 
     assert state["build_calls"] == [
         ("stt", target_version, "owner/repo-runtimes"),
