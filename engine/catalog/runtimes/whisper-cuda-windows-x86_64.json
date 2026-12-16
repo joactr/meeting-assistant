@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-whisper-cuda-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.1",
+  "revision": "1.0.0-rc.2",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "whisper-cuda-1.0.0-rc.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/whisper-cuda-1.0.0-rc.1-windows-x86_64.zip",
-      "bytes": 1443984604,
-      "sha256": "9544eea97a1d1467d85245af29870ddb92931ff4e5837335e0d2edae599711c8"
+      "path": "whisper-cuda-1.0.0-rc.2-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/whisper-cuda-1.0.0-rc.2-windows-x86_64.zip",
+      "bytes": 1443983919,
+      "sha256": "bcbf2e599cedd0d27c8825a87a6144cac891f88c2262d15a73dfc703e1d5cf2d"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "whisper",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-whisper.exe",
-    "executable_sha256": "f043b3513c63b459cb7787c13c15b920d7724679b9a3fde4774e544490459dce",
+    "executable_sha256": "4ad15718f7685c204cb76ca84c470ce74b4c818c2c7ded88ef929b69d7c91eb1",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -94,7 +94,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "4d5bdca15fce118e2dd21ee78f926b2eee4ad6e3c30c7ee6b73a1806aeedd72f"
+        "sha256": "56c8c5507c604037efeb66852bdd35bec84bd3c298eaefaf0a2903516515ff7e"
       },
       {
         "path": "_internal/click-8.5.0.dist-info/INSTALLER",
@@ -5443,8 +5443,8 @@
       },
       {
         "path": "meeting-whisper.exe",
-        "bytes": 10571961,
-        "sha256": "f043b3513c63b459cb7787c13c15b920d7724679b9a3fde4774e544490459dce"
+        "bytes": 10572696,
+        "sha256": "4ad15718f7685c204cb76ca84c470ce74b4c818c2c7ded88ef929b69d7c91eb1"
       },
       {
         "path": "third-party-notices.json",
@@ -5461,7 +5461,7 @@
       "python": "3.12.10",
       "worker_lock_sha256": "7bbf27789ba91b3b54fd5a38fb9aded7f49b3895189764cc5c07d6fe34ae0d30",
       "source_sha256": "d75e7106c30d9d4e268a501d104ca4d81dee7a441878692494cedf9aab2deec7",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
       "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "805319991cf0d05ef06075fa526bea74b727246a286f393ffb511cdcb6b99625"
@@ -5476,9 +5476,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "9544eea97a1d1467d85245af29870ddb92931ff4e5837335e0d2edae599711c8",
+    "artifact_sha256": "bcbf2e599cedd0d27c8825a87a6144cac891f88c2262d15a73dfc703e1d5cf2d",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
+    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
   },
   "transformations": [
     "PyInstaller isolated CUDA 12 executable with redistributed NVIDIA cuBLAS/cuDNN/NVRTC; no weights"
@@ -5494,13 +5494,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 6904261491,
+    "free_disk_bytes": 6904263696,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": true
   },
-  "signature": "h0Tbf1v6MLFzlW/SrVnIQFfvCerSIExSb/FxhzdJ6ljtHxuUOKTJZxJK/nyK6t9m6DaghTBRtKqrTCm18bwpAQ==",
+  "signature": "ZuxSTW/cMqseIqbI27stSB0FWH5zB4nqF4cVly+DdM+50Hd0VP5u+pIoWFOr1sfCnE0fG32ZiGKNzQBhmqv7Ag==",
   "blocked_reason": null
 }

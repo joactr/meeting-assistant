@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-embeddings-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.1",
+  "revision": "1.0.0-rc.2",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "embeddings-1.0.0-rc.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/embeddings-1.0.0-rc.1-windows-x86_64.zip",
-      "bytes": 45727458,
-      "sha256": "574cf69e8ba9663adac42a986aab7d94c88d046793e23bc9355e130b2493cacf"
+      "path": "embeddings-1.0.0-rc.2-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/embeddings-1.0.0-rc.2-windows-x86_64.zip",
+      "bytes": 45728236,
+      "sha256": "85de002fba3b52f880b887259c888b3734e045c29aed250e959de588e81aaa62"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "embeddings",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-embeddings.exe",
-    "executable_sha256": "a11fe433817118696bd0f77e53e0093bb69afc830857bd5f254c06fec72c1c8b",
+    "executable_sha256": "1e7d8d0079b429e6b9aab2cf543c3188ebb43cc0a428f247f747de2ab7d4c77d",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -89,7 +89,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "787abb7a1cd5007a21f27ebd4743c852b7e048b13624f38087168c206e9c1d5a"
+        "sha256": "31b4b28af4ba73fb3793a939044f87904bf1e3a42831c218434b669316b9ce70"
       },
       {
         "path": "_internal/libcrypto-3.dll",
@@ -6763,8 +6763,8 @@
       },
       {
         "path": "meeting-embeddings.exe",
-        "bytes": 8678870,
-        "sha256": "a11fe433817118696bd0f77e53e0093bb69afc830857bd5f254c06fec72c1c8b"
+        "bytes": 8679605,
+        "sha256": "1e7d8d0079b429e6b9aab2cf543c3188ebb43cc0a428f247f747de2ab7d4c77d"
       },
       {
         "path": "third-party-notices.json",
@@ -6781,7 +6781,7 @@
       "python": "3.12.10",
       "worker_lock_sha256": "2956bd0c30254697a83c88b95be9fa7918f30f06a1cb0217af3fa0e70bbb0140",
       "source_sha256": "0f63539f8ae7b3e64fa8a06a5379f0240518af1a53238f8e8d56c428719993d1",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
       "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "151af4ec6a2f16fba388f7fc31476fa0d1bde82cc7f445acacd5ed3a814bc4a0"
@@ -6798,9 +6798,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "574cf69e8ba9663adac42a986aab7d94c88d046793e23bc9355e130b2493cacf",
+    "artifact_sha256": "85de002fba3b52f880b887259c888b3734e045c29aed250e959de588e81aaa62",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
+    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
   },
   "transformations": [
     "PyInstaller isolated CPU executable"
@@ -6816,13 +6816,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 366319428,
+    "free_disk_bytes": 366321633,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "gKZKyVVCLJevj58P1UpFdetK9bFXQNY6HSULcDDIFbfokOWk+SclfiN9vmK0uD5d7DEG2UL7PUphtP+We2nfBg==",
+  "signature": "amY2jhYSrjv89pnsIHp24jX6q8s4Yp5GSAtsxXfYKb4IjYkX+/Ate9Jzb63gMno59NBWBOUPMVwuGrEOjuQ+Aw==",
   "blocked_reason": null
 }

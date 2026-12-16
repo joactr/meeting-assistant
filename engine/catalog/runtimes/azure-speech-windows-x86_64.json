@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-azure-speech-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.1",
+  "revision": "1.0.0-rc.2",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "azure-speech-1.0.0-rc.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/azure-speech-1.0.0-rc.1-windows-x86_64.zip",
-      "bytes": 30085061,
-      "sha256": "e6030b49c551271a1ed2b3b005d37af7228572df51798ba8a0fb09d1fca68f60"
+      "path": "azure-speech-1.0.0-rc.2-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/azure-speech-1.0.0-rc.2-windows-x86_64.zip",
+      "bytes": 30085098,
+      "sha256": "13ab565b33165f59125a4d9c2b1632ce1aa535d755f609f1678c8544d6e0ac3b"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "azure-speech",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-azure-speech.exe",
-    "executable_sha256": "f4bba67d4558ec50f0b2966fe6c8d76a82dab9d60f47a0274c7abedca21a4135",
+    "executable_sha256": "15db8271291de726d16f15fcc2862f01fb988943b011e3f1b169c44a8651ca1f",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -184,7 +184,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "e952dcfa60f2a55db0c7d4417f0e3c5097c6a0d10af809a9ea2ecebd3eda11a4"
+        "sha256": "eee6249f1dff9e74eabe115f42a548398df811180c47c50f07c09047acd40ec2"
       },
       {
         "path": "_internal/certifi/cacert.pem",
@@ -5038,8 +5038,8 @@
       },
       {
         "path": "meeting-azure-speech.exe",
-        "bytes": 8121535,
-        "sha256": "f4bba67d4558ec50f0b2966fe6c8d76a82dab9d60f47a0274c7abedca21a4135"
+        "bytes": 8122270,
+        "sha256": "15db8271291de726d16f15fcc2862f01fb988943b011e3f1b169c44a8651ca1f"
       },
       {
         "path": "third-party-notices.json",
@@ -5056,7 +5056,7 @@
       "python": "3.12.10",
       "worker_lock_sha256": "12475995f462c020121efccaf9cb1ffe02e390a7e35b42ed52d6cf3efffd30f9",
       "source_sha256": "b6cbfbed6f4ce0b590dc132b37f95448ad44501e022da92252c09cf2a648d4c1",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
       "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "4931f33d177dbd1bb4f4a26c93008b9b9441731e7823bdd35640c7b0e1a0eecd"
@@ -5073,9 +5073,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "e6030b49c551271a1ed2b3b005d37af7228572df51798ba8a0fb09d1fca68f60",
+    "artifact_sha256": "13ab565b33165f59125a4d9c2b1632ce1aa535d755f609f1678c8544d6e0ac3b",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
+    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
   },
   "transformations": [
     "PyInstaller isolated CPU executable"
@@ -5091,13 +5091,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 228276633,
+    "free_disk_bytes": 228278838,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "5tr/AdXorNCHJuTJpfdVxJ4I8BYrgIotqniBbmysFtp4FDkqUkIveQKl2VPzdz9K2t6khKH7sCATNCTaNzYrBg==",
+  "signature": "ZmqlsDqMXhP803VgmK3ertBOajd2MTkS+RY9MEkPxP4tWGMPn9Y+y+XhIBsDS7c5IGr6ZqCcIR32jhsSt+2pBg==",
   "blocked_reason": null
 }

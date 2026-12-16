@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-cohere-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.1",
+  "revision": "1.0.0-rc.2",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "cohere-1.0.0-rc.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/cohere-1.0.0-rc.1-windows-x86_64.zip",
-      "bytes": 230706388,
-      "sha256": "d881e8fd2ca5895a98da1db3101e5a35585e0492c9a2b1a6f04549280469c0a1"
+      "path": "cohere-1.0.0-rc.2-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/cohere-1.0.0-rc.2-windows-x86_64.zip",
+      "bytes": 230706495,
+      "sha256": "f772905bdfeb65f145c73ecb6bf93eb0ade737a09b6ded5c901e1f2254194f06"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "cohere",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-cohere.exe",
-    "executable_sha256": "2a8b12c780bbde88d6572d8ff2ebe1efc1a05c16d2757f1ca28dae1d5bfe8346",
+    "executable_sha256": "6eb62fe3683983877355ea7b0f50d8e5e4da302d15a333ca6bf8420dc8d9b4da",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -104,7 +104,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "e21a2cd7ce8548b72fbf321f26aeada6d5b2d839aa592f896dd6a80c7fedf6fa"
+        "sha256": "59eaeddff2e29ffeaa7de7de943315a85c30cb1330b1ec6c8b6240fbff4404ad"
       },
       {
         "path": "_internal/click-8.5.1.dist-info/INSTALLER",
@@ -34183,8 +34183,8 @@
       },
       {
         "path": "meeting-cohere.exe",
-        "bytes": 71212915,
-        "sha256": "2a8b12c780bbde88d6572d8ff2ebe1efc1a05c16d2757f1ca28dae1d5bfe8346"
+        "bytes": 71213650,
+        "sha256": "6eb62fe3683983877355ea7b0f50d8e5e4da302d15a333ca6bf8420dc8d9b4da"
       },
       {
         "path": "third-party-notices.json",
@@ -34201,7 +34201,7 @@
       "python": "3.12.10",
       "worker_lock_sha256": "bf5e4150764b02434e3fc100a959dea98c694f77338d1cd3b725f8f66a73cab6",
       "source_sha256": "8001621311ac46ddc88d20b494503ba201fad1461aa7a9fc40a7b37b9b379cb4",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
       "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "5386baf76c48ce8b7c8c5bb0745d97eaf19ae30714b5cc1ee3446d3aba4e58cd"
@@ -34218,9 +34218,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "d881e8fd2ca5895a98da1db3101e5a35585e0492c9a2b1a6f04549280469c0a1",
+    "artifact_sha256": "f772905bdfeb65f145c73ecb6bf93eb0ade737a09b6ded5c901e1f2254194f06",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
+    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
   },
   "transformations": [
     "PyInstaller isolated CPU executable"
@@ -34236,13 +34236,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 1975866903,
+    "free_disk_bytes": 1975869108,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "nffOasvjfxxn4I0Rqo5wEo8mqFLUYmQHah1jbwy4SvWJSXN9V7yU3PA0tYQAvqVUglJK6/Vgs6EiZ/IqwtYLBQ==",
+  "signature": "LxEKVgNbx0sXEieCi67d6tobp166T2n6sN4XNPLsWSb7yb0SoT2qquIrTOcRc2h7mNYckytf44y80ocfixzYDw==",
   "blocked_reason": null
 }

@@ -2,24 +2,24 @@
   "schema_version": 1,
   "id": "runtime-sherpa-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.1",
+  "revision": "1.0.0-rc.2",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "sherpa-1.0.0-rc.1-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/sherpa-1.0.0-rc.1-windows-x86_64.zip",
-      "bytes": 38266748,
-      "sha256": "6a818df0ccfcd039e39059e6a79830e03da16280564236e2e1511392ef68d3f6"
+      "path": "sherpa-1.0.0-rc.2-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/sherpa-1.0.0-rc.2-windows-x86_64.zip",
+      "bytes": 38269034,
+      "sha256": "efbca414a62eb2b4ca84c50746eff0ec83a9d9b959be2b0640b338cd75975252"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "sherpa",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-sherpa.exe",
-    "executable_sha256": "6c68287d1267f88fd30d5967a0a22abf9fbe5ede3dbf4926f26dccf6d8b04e0e",
+    "executable_sha256": "090c5548ab5b56b071fd28660db1128db662457625ff0da365f41c7c958b797e",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -89,7 +89,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "83bcf64bcacbf706ce345f05a9e0428a22c4ddced9b272eda5b72a84c03900c1"
+        "sha256": "b323a233bd81615a7b18fb20d4eb787cbcff795afeac311b3c338873a2f9b3e3"
       },
       {
         "path": "_internal/libcrypto-3.dll",
@@ -5068,8 +5068,8 @@
       },
       {
         "path": "meeting-sherpa.exe",
-        "bytes": 7200247,
-        "sha256": "6c68287d1267f88fd30d5967a0a22abf9fbe5ede3dbf4926f26dccf6d8b04e0e"
+        "bytes": 7200982,
+        "sha256": "090c5548ab5b56b071fd28660db1128db662457625ff0da365f41c7c958b797e"
       },
       {
         "path": "third-party-notices.json",
@@ -5086,7 +5086,7 @@
       "python": "3.12.10",
       "worker_lock_sha256": "29aeb3c746741c32ed92d53ded9addeff7c6096c8cad03b2021e00dd74d7d358",
       "source_sha256": "4cea2f2f13b036fff5b61cf848269e0ed529c7b0dd305f8b322b377388ef3867",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
       "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "8a90dd8302fe77ae5dca274a500f59e91916211ef31fbf052b2ab567a8dd21e3"
@@ -5103,9 +5103,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "6a818df0ccfcd039e39059e6a79830e03da16280564236e2e1511392ef68d3f6",
+    "artifact_sha256": "efbca414a62eb2b4ca84c50746eff0ec83a9d9b959be2b0640b338cd75975252",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
+    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
   },
   "transformations": [
     "PyInstaller isolated CPU executable"
@@ -5121,13 +5121,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 300197457,
+    "free_disk_bytes": 300199662,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "yLpKcygx8xrbSglCxdM07ArW5a5c3sxLV9dTRwqcBGhk5n64okPRWmIAB8+wdqGHjvIhyqRr6Rvlhrs+5JRrAg==",
+  "signature": "kSo/+rnFIpyk1+SQIbdGAYCF19s7YpkajDfD8oqtNFQv+jiXP+Q3DHDGlnUZJAGOW46G4d7HAwbZL9W6uTXqBA==",
   "blocked_reason": null
 }

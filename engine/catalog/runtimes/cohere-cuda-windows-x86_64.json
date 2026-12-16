@@ -2,30 +2,30 @@
   "schema_version": 1,
   "id": "runtime-cohere-cuda-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.1",
+  "revision": "1.0.0-rc.2",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "cohere-cuda-1.0.0-rc.1-windows-x86_64.part1.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/cohere-cuda-1.0.0-rc.1-windows-x86_64.part1.zip",
+      "path": "cohere-cuda-1.0.0-rc.2-windows-x86_64.part1.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/cohere-cuda-1.0.0-rc.2-windows-x86_64.part1.zip",
       "bytes": 1900000000,
-      "sha256": "652b00ced0a060ad497e4a151d245145913f01e4dd114dbb8deb3ec07ee0861d"
+      "sha256": "aec87d4958ff4fff5944284b0a13cb9104f1609d86bd004bcbaa811c96dc8763"
     },
     {
-      "path": "cohere-cuda-1.0.0-rc.1-windows-x86_64.part2.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/cohere-cuda-1.0.0-rc.1-windows-x86_64.part2.zip",
-      "bytes": 810713867,
-      "sha256": "855c8e265734b1826d2e818e07b4185a3877a37129705d482a8350cc3cb6621e"
+      "path": "cohere-cuda-1.0.0-rc.2-windows-x86_64.part2.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/cohere-cuda-1.0.0-rc.2-windows-x86_64.part2.zip",
+      "bytes": 810714710,
+      "sha256": "8dfbe0fa3fe8a9c1ccfcd10035215779898274d3d8fa6a6fb66a4e3355938795"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "cohere",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-cohere.exe",
-    "executable_sha256": "cd2cc9b6c66a0dcda418d9857d4778743a74ee087bda73afadcb75895ec4289f",
+    "executable_sha256": "9fac5dec6f17d7a05e924145c675bda5347f96249376a1bc76604b7e404ffbce",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
@@ -110,7 +110,7 @@
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "7be4a2bc13a9454cb3fcf4592475b90e2cca5c016f75bda44a9402c08a19dca4"
+        "sha256": "ed53ab97442a243e8f16f658b08e3292d3df90eaa17c600d888f143965f6f3ca"
       },
       {
         "path": "_internal/click-8.5.1.dist-info/INSTALLER",
@@ -34349,8 +34349,8 @@
       },
       {
         "path": "meeting-cohere.exe",
-        "bytes": 71221852,
-        "sha256": "cd2cc9b6c66a0dcda418d9857d4778743a74ee087bda73afadcb75895ec4289f"
+        "bytes": 71222587,
+        "sha256": "9fac5dec6f17d7a05e924145c675bda5347f96249376a1bc76604b7e404ffbce"
       },
       {
         "path": "third-party-notices.json",
@@ -34367,7 +34367,7 @@
       "python": "3.12.10",
       "worker_lock_sha256": "d608f1bd656cb2206111f89da0e88a977c5589a8c22b134b6529907218b6d2ef",
       "source_sha256": "8001621311ac46ddc88d20b494503ba201fad1461aa7a9fc40a7b37b9b379cb4",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
       "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "06dc6b0aa14ba8062dc3fbb7190b486a6502c1a63912c436ee338084b4a4ce55"
@@ -34383,9 +34383,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "565a56eff22300bdb1fc86b8a03bb78c36ab27629e77b47a514450a9fbcc4d52",
+    "artifact_sha256": "6bfda61685313a077d0caa9ba3018cbc1caaf2020183339dcef0522603467833",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
+    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
   },
   "transformations": [
     "PyInstaller isolated CUDA 12 executable with redistributed NVIDIA cuBLAS/cuDNN/NVRTC; no weights"
@@ -34401,13 +34401,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 13141980276,
+    "free_disk_bytes": 13141982481,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": true
   },
-  "signature": "PcWtWRLn94ryqPEsHEpX/OmHsBYw1Y9endnpntPhiMGf6d8l4CDLbeMfgSzEyEZCfAX/bChvk/A/x6pKH0m8Ag==",
+  "signature": "JB5sTHO+Tzavhp/O/dG7TTzFwOyLEcJUl7WfZmWKG3OZcGVK3hC8SLwq472DKCgZ/ueN3fPG7SP6AIpfKDe9BQ==",
   "blocked_reason": null
 }
