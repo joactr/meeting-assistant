@@ -75,7 +75,8 @@ class GitHub:
         expected_digest = "sha256:" + release.digest(path)
         upload_name = asset_name or release.canonical_asset_name(path.name)
         endpoint = f"/repos/{self.repository}/releases/{release_id}/assets?name={urllib.parse.quote(upload_name, safe='')}"
-        connection = http.client.HTTPSConnection("uploads.github.com", timeout=120)
+        # GitHub can take minutes to acknowledge a ~1.9 GB part after the last byte.
+        connection = http.client.HTTPSConnection("uploads.github.com", timeout=1800)
         try:
             connection.putrequest("POST", endpoint)
             for key, value in {
