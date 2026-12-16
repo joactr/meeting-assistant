@@ -41,6 +41,8 @@ in `MEETING_RELEASE_KEYS` (default `~/.meeting-assistant-release`), and external
 authored artifact-bound license review files (`<catalog filename>.review.json`) in
 `MEETING_RUNTIME_LICENSE_AUDIT_DIRECTORY` (default `MEETING_RELEASE_KEYS/reviews`)
 for any rebuilt runtime packs. Run `just check` and `just test` first; the script does not.
+The local publisher sends Git's credential request with LF line endings, even
+on Windows, so older Git clients accept the blank line that ends the request.
 
 On Windows the runtime builder uses extended paths to collect and archive deep
 license trees, including those in Torch distributions. ZIP entries stay relative.

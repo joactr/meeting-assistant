@@ -54,11 +54,11 @@ def git(*args: str) -> str:
 def github_token() -> str:
     output = subprocess.run(
         ["git", "credential", "fill"],
-        input="protocol=https\nhost=github.com\n\n",
+        # Older Git for Windows rejects the CRLF inserted by text-mode stdin.
+        input=b"protocol=https\nhost=github.com\n\n",
         capture_output=True,
-        text=True,
         check=True,
-    ).stdout
+    ).stdout.decode("utf-8")
     fields = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
     if not fields.get("password"):
         raise GateError("No GitHub credential available from git credential fill")
