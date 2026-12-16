@@ -2,330 +2,115 @@
   "schema_version": 1,
   "id": "runtime-cohere-cuda-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-beta.15",
+  "revision": "1.0.0-rc.1",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "cohere-cuda-1.0.0-beta.15-windows-x86_64.part1.zip",
-      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.15/cohere-cuda-1.0.0-beta.15-windows-x86_64.part1.zip",
+      "path": "cohere-cuda-1.0.0-rc.1-windows-x86_64.part1.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/cohere-cuda-1.0.0-rc.1-windows-x86_64.part1.zip",
       "bytes": 1900000000,
-      "sha256": "2a097a558cd106048016d4044112d8815d126d2460a08e04e55b96f8c73fec18"
+      "sha256": "652b00ced0a060ad497e4a151d245145913f01e4dd114dbb8deb3ec07ee0861d"
     },
     {
-      "path": "cohere-cuda-1.0.0-beta.15-windows-x86_64.part2.zip",
-      "url": "https://github.com/joactr/meeting-assistant/releases/download/v1.0.0-beta.15/cohere-cuda-1.0.0-beta.15-windows-x86_64.part2.zip",
-      "bytes": 811953741,
-      "sha256": "26dee6ddabe4d88ab55400fcb2a7bfe2e6d06bb32da6729ec3305aaf86cbbc86"
+      "path": "cohere-cuda-1.0.0-rc.1-windows-x86_64.part2.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.1/cohere-cuda-1.0.0-rc.1-windows-x86_64.part2.zip",
+      "bytes": 810713867,
+      "sha256": "855c8e265734b1826d2e818e07b4185a3877a37129705d482a8350cc3cb6621e"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "cohere",
-    "version": "1.0.0-beta.15",
+    "version": "1.0.0-rc.1",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-cohere.exe",
-    "executable_sha256": "52d7afbf2450d9f05b7006d58548102f437dbcfaf47ccd033e3c2b7be0161de2",
+    "executable_sha256": "cd2cc9b6c66a0dcda418d9857d4778743a74ee087bda73afadcb75895ec4289f",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
-        "bytes": 59392,
-        "sha256": "05db30fab8438115375300e7dbc1fde39713d939cec84532dbee66c351b731c0"
+        "bytes": 74096,
+        "sha256": "c77de90cad749087a0c5dc5e19d78d24f6ef44e7e5ac19b8420cfc0cea62395d"
       },
       {
         "path": "_internal/_bz2.pyd",
-        "bytes": 73216,
-        "sha256": "cd91f040e5816de4adebab6dca025d65a5a04db4d1fc3ac46710156e34cad250"
+        "bytes": 86896,
+        "sha256": "65f610646d10d5babea080e060d244b546ec52c54012e5e937dc72dcc2e2e7bc"
       },
       {
         "path": "_internal/_ctypes.pyd",
-        "bytes": 116224,
-        "sha256": "80c7da839c3f5dd921eeb06ff6360878ef7e421eb3743ec454eddc2f58976bf6"
+        "bytes": 127480,
+        "sha256": "0e56107a891100535f2da79d85a5ae65ff1227b4765bd108f8593ac1a1110d81"
       },
       {
         "path": "_internal/_decimal.pyd",
-        "bytes": 247296,
-        "sha256": "f930440e466f10a897d2e16c8ed715d27eea9a2baf77da0f63efcea36b662d1c"
+        "bytes": 262000,
+        "sha256": "aeacfead2befcc0768063a037bb64bd32109ae09cb144e5f571b04dd7965db9d"
       },
       {
         "path": "_internal/_elementtree.pyd",
-        "bytes": 122368,
-        "sha256": "eac25008aaf17e23fbd4cdca87ee9fa1a9ec765c3a4b4380a8f49430263c41ff"
+        "bytes": 135160,
+        "sha256": "5009a9a53c03ef8387443b5cf6ce08e5c3a79727466a0b931c5bbca915bf89ca"
       },
       {
         "path": "_internal/_hashlib.pyd",
-        "bytes": 54784,
-        "sha256": "5933307d5d59e040e909f1d7ec7048b127ee773fc7fededefeefce4aeb8323de"
+        "bytes": 68976,
+        "sha256": "03d233dbace599168eaffec823de6ed7beec8c2a4ebfe9b8a3d8e042a59af3ba"
       },
       {
         "path": "_internal/_lzma.pyd",
-        "bytes": 153088,
-        "sha256": "cba26ab7d7837030cc3280956d13784f2783e36318b2f0e48b386cdc0695a32b"
+        "bytes": 161136,
+        "sha256": "e3deecc1f59a3b811c608861decd84de1e8df8bafd5e2b39188861318c5a38cf"
       },
       {
         "path": "_internal/_multiprocessing.pyd",
-        "bytes": 24064,
-        "sha256": "62a48f025d26030e3d1e4312bc302bac5ff6cd592564b1a05287ead64b816ab4"
+        "bytes": 37368,
+        "sha256": "2c636df7059cb0dd7e978dd735c7c5c8ddb09cf94754cf9e232296b96c5c545a"
       },
       {
         "path": "_internal/_overlapped.pyd",
-        "bytes": 44032,
-        "sha256": "f3f8e653914333dead9f9f1b557e40bfb378473af85494ca390b6abd7a6d0180"
+        "bytes": 57336,
+        "sha256": "662126ff80c3a1b4cedf74074029c12ae4743e6d3b37376e39ac70aacb7d4d3c"
       },
       {
         "path": "_internal/_queue.pyd",
-        "bytes": 20480,
-        "sha256": "9ea224bf1644b80bfe3baacf80685832eb105cfe143f5d05cfbe1de1c1b82572"
+        "bytes": 33784,
+        "sha256": "48e76e0ad63f6932b4a77b5819f41c1e7595636ca8d9e824f0943a14b8bb5035"
       },
       {
         "path": "_internal/_socket.pyd",
-        "bytes": 71680,
-        "sha256": "dbcf444525b22314cac00080b8e7b474b1f9dadbf1a3b8b75b5746c3c1418418"
+        "bytes": 85496,
+        "sha256": "3efa4636cf9e350856f6927d67a4c2564bf9bd2758a00bbf17d3aece5b60016d"
       },
       {
         "path": "_internal/_sqlite3.pyd",
-        "bytes": 112128,
-        "sha256": "830e3330c345e9cd9e05d01e3f545a0f2c16ac0dacb9171d81ed731a35667a35"
+        "bytes": 126184,
+        "sha256": "64b51df2805c58b023a875e8ae3be7ac7f61ef664f32ca6c90f6315da47ef0bc"
       },
       {
         "path": "_internal/_ssl.pyd",
-        "bytes": 165376,
-        "sha256": "71272d40c0534e8e2910fd297c52ec4dfc67a7631b190410ab39ea47cc24af52"
+        "bytes": 179432,
+        "sha256": "0bc527d2dbc50009f43b2ed5d5982c4f63f4b647647ffa9eda612dcda80f6040"
       },
       {
         "path": "_internal/_uuid.pyd",
-        "bytes": 13824,
-        "sha256": "b242c9dff75a1bcbfacb7941114ef7693929dd8874a4c09bd8aadc2fa215d3be"
+        "bytes": 27128,
+        "sha256": "acce4f281d7ffb2dec0997527faf25b1df62ad7bd3032c568ddcf65c90edc867"
       },
       {
         "path": "_internal/_wmi.pyd",
-        "bytes": 25600,
-        "sha256": "0d5d339b03dc96e6fa0cfb66014e59fbe9e26b90766081772c77df052eaa6a10"
+        "bytes": 40304,
+        "sha256": "a980f1e7a29842bd946863fc2693fbeb555a9dc0f9e1630dfed9a2fcdef3ece2"
       },
       {
         "path": "_internal/_zoneinfo.pyd",
-        "bytes": 36352,
-        "sha256": "e4e1599b76af4562e0da06d8ff9296f0bde65093acbb86c85838947f05383f5c"
-      },
-      {
-        "path": "_internal/api-ms-win-core-console-l1-1-0.dll",
-        "bytes": 22072,
-        "sha256": "88ace577a9c51061cb7d1a36babbbefa48212fadc838ffde98fdfff60de18386"
-      },
-      {
-        "path": "_internal/api-ms-win-core-datetime-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "1bd81dfd19204b44662510d9054852fb77c9f25c1088d647881c9b976cc16818"
-      },
-      {
-        "path": "_internal/api-ms-win-core-debug-l1-1-0.dll",
-        "bytes": 21944,
-        "sha256": "591358eb4d1531e9563ee0813e4301c552ce364c912ce684d16576eabf195dc3"
-      },
-      {
-        "path": "_internal/api-ms-win-core-errorhandling-l1-1-0.dll",
-        "bytes": 22096,
-        "sha256": "d56ce7b1cd76108ad6c137326ec694a14c99d48c3d7b0ace8c3ff4d9bcee3ce8"
-      },
-      {
-        "path": "_internal/api-ms-win-core-fibers-l1-1-0.dll",
-        "bytes": 22072,
-        "sha256": "91d249d7bc0e38ef6bcb17158b1fdc6dd8888dc086615c9b8b750b87e52a5fb3"
-      },
-      {
-        "path": "_internal/api-ms-win-core-fibers-l1-1-1.dll",
-        "bytes": 22072,
-        "sha256": "fc9d86cec621383eab636ebc87ddd3f5c19a3cb2a33d97be112c051d0b275429"
-      },
-      {
-        "path": "_internal/api-ms-win-core-file-l1-1-0.dll",
-        "bytes": 26152,
-        "sha256": "1ca895aba4e7435563a6b43e85eba67a0f8c74aa6a6a94d0fc48fa35535e2585"
-      },
-      {
-        "path": "_internal/api-ms-win-core-file-l1-2-0.dll",
-        "bytes": 22056,
-        "sha256": "4cadbc0c39da7c6722206fdcebd670abe5b8d261e7b041dd94f9397a89d1990d"
-      },
-      {
-        "path": "_internal/api-ms-win-core-file-l2-1-0.dll",
-        "bytes": 21960,
-        "sha256": "93c624b366ba16c643fc8933070a26f03b073ad0cf7f80173266d67536c61989"
-      },
-      {
-        "path": "_internal/api-ms-win-core-handle-l1-1-0.dll",
-        "bytes": 21944,
-        "sha256": "39095f59c41d76ec81bb2723d646fde4c148e7cc3402f4980d2ade95cb9c84f9"
-      },
-      {
-        "path": "_internal/api-ms-win-core-heap-l1-1-0.dll",
-        "bytes": 22072,
-        "sha256": "8f105771b236dbcb859de271f0a6822ce1cb79c36988dd42c9e3f6f55c5f7eb9"
-      },
-      {
-        "path": "_internal/api-ms-win-core-interlocked-l1-1-0.dll",
-        "bytes": 22072,
-        "sha256": "53b25e753ca785bf8b695d89dde5818a318890211dc992a89146f16658f0b606"
-      },
-      {
-        "path": "_internal/api-ms-win-core-kernel32-legacy-l1-1-1.dll",
-        "bytes": 22080,
-        "sha256": "a9b13a1cd1b8c19b0c6b4afcd5bb0dd29c0e2288231ac9e6db8510094ce68ba6"
-      },
-      {
-        "path": "_internal/api-ms-win-core-libraryloader-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "7f39ba298b41e4963047341288cab36b6a241835ee11ba4ad70f44dacd40906c"
-      },
-      {
-        "path": "_internal/api-ms-win-core-localization-l1-2-0.dll",
-        "bytes": 22080,
-        "sha256": "6ee44dd0d8510dc024c9f7c79b1b9fa88c987b26b6beb6653ddd11751c34e5dc"
-      },
-      {
-        "path": "_internal/api-ms-win-core-memory-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "0512a35316ec9180437f86696a84c5c06a7e4e82e050055a656e5bf9fca206f9"
-      },
-      {
-        "path": "_internal/api-ms-win-core-namedpipe-l1-1-0.dll",
-        "bytes": 22096,
-        "sha256": "c05f1fffe3b5a2738ea54ce9485cca026fb9635f982626fba1e1dcc531897273"
-      },
-      {
-        "path": "_internal/api-ms-win-core-processenvironment-l1-1-0.dll",
-        "bytes": 21968,
-        "sha256": "c4eca98c3c67b6395d5b005b00ac1eb0318b86b23aa71035a44c2b1602befba9"
-      },
-      {
-        "path": "_internal/api-ms-win-core-processthreads-l1-1-0.dll",
-        "bytes": 22096,
-        "sha256": "5ccb89e93d67bc3288d4e84649c5346e66e15e3d7cd65d989daf3f4cb584be9a"
-      },
-      {
-        "path": "_internal/api-ms-win-core-processthreads-l1-1-1.dll",
-        "bytes": 22072,
-        "sha256": "4ad565a8ba3ef0ea8ab87221ad11f83ee0bc844ce236607958406663b407333e"
-      },
-      {
-        "path": "_internal/api-ms-win-core-profile-l1-1-0.dll",
-        "bytes": 22080,
-        "sha256": "7809160932f44e59b021699f5bc68799eb7293ee1fa926d6fcca3c3445302e61"
-      },
-      {
-        "path": "_internal/api-ms-win-core-rtlsupport-l1-1-0.dll",
-        "bytes": 21960,
-        "sha256": "9dc1e91e71c7c054854bd1487cb4e6946d82c9f463430f1c4e8d1471005172b1"
-      },
-      {
-        "path": "_internal/api-ms-win-core-string-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "60fc31d2a0c634412f529dba76af3b9bf991352877c6dae528186d3935704cfd"
-      },
-      {
-        "path": "_internal/api-ms-win-core-synch-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "3a72b4f29f39a265d32ad12f0ce15dbf60129c840e10d84d427829ede45e78ad"
-      },
-      {
-        "path": "_internal/api-ms-win-core-synch-l1-2-0.dll",
-        "bytes": 22080,
-        "sha256": "efc1e4460984a73cf47a3def033af1c8f3b1dbc1a56cd27781d3aacf3e3330cb"
-      },
-      {
-        "path": "_internal/api-ms-win-core-sysinfo-l1-1-0.dll",
-        "bytes": 22072,
-        "sha256": "b203d862ddef1dd62bf623fc866c7f7a9c317c1c2ae30d1f52cb41f955b5698e"
-      },
-      {
-        "path": "_internal/api-ms-win-core-sysinfo-l1-2-0.dll",
-        "bytes": 22080,
-        "sha256": "2703635d835396afd0f138d7c73751afe7e33a24f4225d08c1690b0a371932c0"
-      },
-      {
-        "path": "_internal/api-ms-win-core-timezone-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "33f4fddc181066fce06b2227bded813f95e94ed1f3d785e982c6b6b56c510c57"
-      },
-      {
-        "path": "_internal/api-ms-win-core-util-l1-1-0.dll",
-        "bytes": 21944,
-        "sha256": "6eda016742a6171205a387a14b3c0b331841567740376f56768f8c151724207d"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-conio-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "b762061b688aae679afe788904d2c9970f74a7dac98f3b42463d08f25e483d3f"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-convert-l1-1-0.dll",
-        "bytes": 26056,
-        "sha256": "ebb2ae5535a64f65daeab8235585114fc9dd2cf1a49f5852d446250b998b6ae4"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-environment-l1-1-0.dll",
-        "bytes": 22080,
-        "sha256": "17d63275d00bdd8670422b95bd264c532998e0a1b041079e54fce4b6b7a55819"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-filesystem-l1-1-0.dll",
-        "bytes": 22056,
-        "sha256": "9a9e2a65a281644e368d0f272b95ba5f6b445d1c35910d06056c5ebeb77402db"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-heap-l1-1-0.dll",
-        "bytes": 22096,
-        "sha256": "bab9ac3ec83e380ae51e4295ef3bf2c738627812d3a49d1e713661abbc8dc57a"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-locale-l1-1-0.dll",
-        "bytes": 22080,
-        "sha256": "bd14c67ea28e21d6257ad780a37122c9b5773f69e693f5db6bffaee4d839526e"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-math-l1-1-0.dll",
-        "bytes": 30248,
-        "sha256": "606d66d82db562ea7979179d06486a0f94d079941d26b80a1e2c49d29959df6f"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-private-l1-1-0.dll",
-        "bytes": 75328,
-        "sha256": "1bc82bed6143d2bf1b6b08a7809f4a5e29317d6fddd338a7da3c0223522e4bbf"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-process-l1-1-0.dll",
-        "bytes": 22096,
-        "sha256": "f6156b1020380ec4f0e48577ebedaaef5fb1ab1f337d8b4e72e6a33a7567a9cc"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-runtime-l1-1-0.dll",
-        "bytes": 26152,
-        "sha256": "c5902934d026d7e15fbe9917d474f3322846a41a25e66f4b2b1f758801879f4b"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-stdio-l1-1-0.dll",
-        "bytes": 26168,
-        "sha256": "a9c5a153d8c0286f9b41a2b1c65854ad9e6471b8755b7de87bae4470e60bcab6"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-string-l1-1-0.dll",
-        "bytes": 26176,
-        "sha256": "25b8f83a7767211b11132775a0e27a45aa4ec8ab4e6572599f9c172ae3606b40"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-time-l1-1-0.dll",
-        "bytes": 22096,
-        "sha256": "7c7f6393f06de11750adb09cc5698ae55cd9fb27b2e51e207286feb1b5b2b156"
-      },
-      {
-        "path": "_internal/api-ms-win-crt-utility-l1-1-0.dll",
-        "bytes": 21952,
-        "sha256": "d8ba5f17b9ffcbf3aeaf3fa1da226832d2fa90f81acce0cd669464e76ce434ac"
+        "bytes": 49656,
+        "sha256": "76f1439cda82ab6976df6ba505c4079444703f6d44d8b0259ce59c0ff4279fb4"
       },
       {
         "path": "_internal/base_library.zip",
-        "bytes": 1333490,
-        "sha256": "4583bd397b471b29425b39b769332207b8692848ff2462a1ab24b1807727b436"
+        "bytes": 1333717,
+        "sha256": "7be4a2bc13a9454cb3fcf4592475b90e2cca5c016f75bda44a9402c08a19dca4"
       },
       {
         "path": "_internal/click-8.5.1.dist-info/INSTALLER",
@@ -450,7 +235,7 @@
       {
         "path": "_internal/httpx2-2.18.1.dist-info/RECORD",
         "bytes": 3159,
-        "sha256": "8d475bdc28e4c2bab5009dc4ac174fef2d7d0802a9991a0485d20534336f3ab9"
+        "sha256": "4c7911d366ab0df8c1d93e4fdf5a8302b097f6adf863d142b637866e7261083b"
       },
       {
         "path": "_internal/httpx2-2.18.1.dist-info/REQUESTED",
@@ -485,7 +270,7 @@
       {
         "path": "_internal/huggingface_hub-2.7.0.dist-info/RECORD",
         "bytes": 17922,
-        "sha256": "5ff98e4d76b5779ce2808669c85d2db17457bc64ee8a872ee71b09b5701dfa7d"
+        "sha256": "baf5b2627c2cee219b533cc350a83aa474e78164284dba0522793cfac3db38a7"
       },
       {
         "path": "_internal/huggingface_hub-2.7.0.dist-info/REQUESTED",
@@ -810,7 +595,7 @@
       {
         "path": "_internal/kernels-0.19.1.dist-info/RECORD",
         "bytes": 5217,
-        "sha256": "1c1df0bf66ba7e2baa2049caab8e9e4e5c9803ba6ec7a2896c475e2854d86749"
+        "sha256": "bf0526cbe21b4957404ab0cc1ef12b4156ef2d441a9caa0789afc8cf8c815478"
       },
       {
         "path": "_internal/kernels-0.19.1.dist-info/REQUESTED",
@@ -828,19 +613,19 @@
         "sha256": "4f38f2232054a6d2479e54323b299060b5a3b577bb3062349b742f99c1bb3e92"
       },
       {
-        "path": "_internal/libcrypto-3-x64.dll",
-        "bytes": 7856640,
-        "sha256": "561ba3bc9a8ba86e5d7a146eededbda07450c970ebb8714683ec20c63c99375d"
+        "path": "_internal/libcrypto-3.dll",
+        "bytes": 5231472,
+        "sha256": "ccfffddcd3defb8d899026298af9af43bc186130f8483d77e97c93233d5f27d7"
       },
       {
         "path": "_internal/libffi-8.dll",
-        "bytes": 28160,
-        "sha256": "ffb8e214264b815551756ae6842b1c916b56049cedbf047fc5a53f8476ffdd5d"
+        "bytes": 39696,
+        "sha256": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
       },
       {
-        "path": "_internal/libssl-3-x64.dll",
-        "bytes": 1571840,
-        "sha256": "9c1fb9ce31b20ada714a43ea1fc95aea397670fbfaca165b588b643443d6c196"
+        "path": "_internal/libssl-3.dll",
+        "bytes": 794992,
+        "sha256": "007142039f04d04e0ed607bda53de095e5bc6a8a10d26ecedde94ea7d2d7eefe"
       },
       {
         "path": "_internal/markupsafe/_speedups.cp312-win_amd64.pyd",
@@ -884,13 +669,13 @@
       },
       {
         "path": "_internal/msvcp140.dll",
-        "bytes": 643512,
-        "sha256": "7c26614e1d733892c2deac7e245ce115504b1d80592dd0a01b08e3e5a55f89ca"
+        "bytes": 553552,
+        "sha256": "def46aa6a8f72f27bafac0c43334419486a4d1dcdb6c479a8ef7034b3e1fa4cb"
       },
       {
         "path": "_internal/MSVCP140_ATOMIC_WAIT.dll",
-        "bytes": 57792,
-        "sha256": "3d0cbfaa1bf3eecf5a3f4491d2960ee803cb994f30292c6adc4a07c498f60e2b"
+        "bytes": 48800,
+        "sha256": "e7963645e0d1db08e300614d4c5fa7194bd8173e9ab7a5558859e6b232ed3241"
       },
       {
         "path": "_internal/numpy/__config__.py",
@@ -5605,7 +5390,7 @@
       {
         "path": "_internal/numpy-2.5.4.dist-info/RECORD",
         "bytes": 87792,
-        "sha256": "296fcbe5f52d8cec5c06a4a0ebc7a06efd37a0ba60945a93d1a8e3d8e4b84321"
+        "sha256": "0c6f9d82b801fec872f17c814a79cf3e4b35f33817f39c95d2b59f34a899277d"
       },
       {
         "path": "_internal/numpy-2.5.4.dist-info/REQUESTED",
@@ -5704,18 +5489,18 @@
       },
       {
         "path": "_internal/pyexpat.pyd",
-        "bytes": 210944,
-        "sha256": "e36ae67427cf5bc3addd9fcf9d6f9f62c3b6ddc8710bceaf06e80304c53e61d7"
+        "bytes": 205304,
+        "sha256": "d615e193d1affcdbfe504e90d3621cbdcff94bf72b79d899126534507fd6d27a"
       },
       {
         "path": "_internal/python3.dll",
-        "bytes": 56320,
-        "sha256": "0dda3dde9329d3c1c2f46b7dc9e5fcc8bb1e9bd1b2f8e6a20680e240a5ca80bf"
+        "bytes": 70376,
+        "sha256": "fb975a606e7fbf74f64260e3f60c3490b4f74a183c0926fd6ed1ac4c52ac7b1c"
       },
       {
         "path": "_internal/python312.dll",
-        "bytes": 6969856,
-        "sha256": "ef6eb76de9e2b80e97c4a2de08117a634a5ee3f8f7d25191ff97c484a2f95088"
+        "bytes": 6945272,
+        "sha256": "9a0e3435aaa680d868150f87ab3e388ad2eebc22f87e036155c7b4eda8cd2120"
       },
       {
         "path": "_internal/pyyaml-6.0.4.dist-info/INSTALLER",
@@ -5864,8 +5649,8 @@
       },
       {
         "path": "_internal/select.pyd",
-        "bytes": 18944,
-        "sha256": "eadef5c5f145aeab59e7241795caa8708b974893bdc15951c93677616c394e41"
+        "bytes": 33136,
+        "sha256": "d4d7181b11db0bd22a6cd5cda6f8583d1f5c77615fd0a6ca33350619d6e0438a"
       },
       {
         "path": "_internal/setuptools/_vendor/importlib_metadata-8.7.1.dist-info/INSTALLER",
@@ -5909,8 +5694,8 @@
       },
       {
         "path": "_internal/sqlite3.dll",
-        "bytes": 1607680,
-        "sha256": "e20fbca8638003ac9640956058e82f8bb8435fe23a786d8443c75066c897e1e3"
+        "bytes": 1583608,
+        "sha256": "8daa45684bf6688fca28d956b2e8942f2fa98f656675ce68e6d61dd869848a7a"
       },
       {
         "path": "_internal/tokenizers/tokenizers.pyd",
@@ -19055,7 +18840,7 @@
       {
         "path": "_internal/torch-2.14.0+cu126.dist-info/RECORD",
         "bytes": 1295817,
-        "sha256": "882ea7878c1074ddc5528e35e0f17e7e84a3758b492b15a3bff6269a0ae78b68"
+        "sha256": "da0f83abf1a8a61987c0a7a12bf4d8d7310744802e305ff354d4f0f959c33e2b"
       },
       {
         "path": "_internal/torch-2.14.0+cu126.dist-info/REQUESTED",
@@ -19530,7 +19315,7 @@
       {
         "path": "_internal/tqdm-4.70.1.dist-info/RECORD",
         "bytes": 3162,
-        "sha256": "3c62207db239a244277d54818d815ec493c74adac367b19e7fba767f382f096f"
+        "sha256": "cde1f1a9e55c54f05f81a63610316cd9ba8e9f845285ba405fde516e507ab724"
       },
       {
         "path": "_internal/tqdm-4.70.1.dist-info/REQUESTED",
@@ -34490,7 +34275,7 @@
       {
         "path": "_internal/transformers-5.27.0.dist-info/RECORD",
         "bytes": 322378,
-        "sha256": "556b61dca5542c0fe53bcb8d72f88810fad01d28f7f81c8749c4f2dc760ec0e3"
+        "sha256": "8d7b1aca2f1ae3f68827a8a8ecfd18d34eb07beb58cda86f3995aa8be1e39715"
       },
       {
         "path": "_internal/transformers-5.27.0.dist-info/REQUESTED",
@@ -34530,7 +34315,7 @@
       {
         "path": "_internal/typer-0.29.3.dist-info/RECORD",
         "bytes": 3603,
-        "sha256": "b69388240c394e82e86cf9c95736862bb7e86c06d0a3a5dc2a85762b87bd052e"
+        "sha256": "948e4a601ce29c3d7253da71d56ca331d3b10382c3982d2c99b4e07a2b965b52"
       },
       {
         "path": "_internal/typer-0.29.3.dist-info/REQUESTED",
@@ -34543,24 +34328,19 @@
         "sha256": "22e224df06da127147d5cc7be623364750a6962448ddd14b5d36d16a482f8054"
       },
       {
-        "path": "_internal/ucrtbase.dll",
-        "bytes": 1361448,
-        "sha256": "2e5fb14b7bf8540278f3614a12f0226e56a7cc9e64b81cbd976c6fcf2f71cbfb"
-      },
-      {
         "path": "_internal/unicodedata.pyd",
-        "bytes": 1127936,
-        "sha256": "812639d1179026b583959827b4f7d85e30e558b858a22e361369152de2fa62a7"
+        "bytes": 1140592,
+        "sha256": "208ee1cd3cbad0828433ca7246b05be2b1ff5569983d27d296c0b38888585488"
       },
       {
         "path": "_internal/vcruntime140.dll",
-        "bytes": 178616,
-        "sha256": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7"
+        "bytes": 123472,
+        "sha256": "184146852727a9db4eea06178716bec3cdbb1015c911f6b0f915b184ad7775b2"
       },
       {
         "path": "_internal/vcruntime140_1.dll",
-        "bytes": 50112,
-        "sha256": "a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e"
+        "bytes": 47264,
+        "sha256": "e6bfb3662ab4b1969a73441dbe35c96d51441b6bff8cf1fe7430bd5b246ca605"
       },
       {
         "path": "_internal/yaml/_yaml.cp312-win_amd64.pyd",
@@ -34569,25 +34349,28 @@
       },
       {
         "path": "meeting-cohere.exe",
-        "bytes": 71237311,
-        "sha256": "52d7afbf2450d9f05b7006d58548102f437dbcfaf47ccd033e3c2b7be0161de2"
+        "bytes": 71221852,
+        "sha256": "cd2cc9b6c66a0dcda418d9857d4778743a74ee087bda73afadcb75895ec4289f"
       },
       {
         "path": "third-party-notices.json",
-        "bytes": 947777,
-        "sha256": "6628c7ce584052419fdeee4665ecda2152333e5bfd411591e50c8b413d771ae5"
+        "bytes": 916611,
+        "sha256": "1bfb7839242261b339cae3c6bd58acfbff30c1525be2e2ef65e060e8e9c1138e"
       },
       {
         "path": "THIRD_PARTY_NOTICES.txt",
-        "bytes": 918530,
-        "sha256": "27bd49080ce993f26890739ae0ee5e51c30457cfb7f6aad2f8c30abad35a8b08"
+        "bytes": 886445,
+        "sha256": "729eee4c33992fca0c96f89b1405ffb71ed0c369e6c5d8ee2e96c54229a76e48"
       }
     ],
     "build": {
       "python": "3.12.10",
       "worker_lock_sha256": "d608f1bd656cb2206111f89da0e88a977c5589a8c22b134b6529907218b6d2ef",
       "source_sha256": "8001621311ac46ddc88d20b494503ba201fad1461aa7a9fc40a7b37b9b379cb4",
-      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a"
+      "protocol_source_sha256": "e3d336c9b82e69865071f18550ef5a1061051776be63ee5c841dec0128bb042a",
+      "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
+      "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
+      "descriptor_sha256": "06dc6b0aa14ba8062dc3fbb7190b486a6502c1a63912c436ee338084b4a4ce55"
     },
     "weights_included": false,
     "platform_validation": "requires real target smoke"
@@ -34600,11 +34383,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "4ac1813415e2d3045fc261500c9889a2a733b42298420d81d8f5fae135b4f118",
-    "reviewer": "joactr (release owner)",
-    "evidence": [
-      "cohere-cuda-1.0.0-beta.15-windows-x86_64 archive: bundled third-party-notices.json and runtime-manifest.json reviewed"
-    ]
+    "artifact_sha256": "565a56eff22300bdb1fc86b8a03bb78c36ab27629e77b47a514450a9fbcc4d52",
+    "reviewer": "jmacosta (publisher); technical review by omp assistant",
+    "evidence": ".artifacts/revision-motores-rc.md (commit 4c1a1fd): PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs removed; publisher accepts Visual Studio redistribution terms, Azure Speech SDK terms and NVIDIA CUDA/cuDNN EULA as instructed on 2026-12-16."
   },
   "transformations": [
     "PyInstaller isolated CUDA 12 executable with redistributed NVIDIA cuBLAS/cuDNN/NVRTC; no weights"
@@ -34620,13 +34401,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 13159435221,
+    "free_disk_bytes": 13141980276,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": true
   },
-  "signature": "l3bxciQJIrsJvXLhxQ4YJDqYh8hK891TMi4GIK5xdXcn8Dy3eOey5KW7hkC1T9j9XadEnzjb/lqgmUrfclmBAw==",
+  "signature": "PcWtWRLn94ryqPEsHEpX/OmHsBYw1Y9endnpntPhiMGf6d8l4CDLbeMfgSzEyEZCfAX/bChvk/A/x6pKH0m8Ag==",
   "blocked_reason": null
 }
