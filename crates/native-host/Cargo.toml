@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[test]]
+name = "relay_e2e"
+harness = false
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true

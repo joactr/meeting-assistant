@@ -208,9 +208,8 @@ def main() -> int:
             "native-host",
             "--test",
             "relay_e2e",
-            "--",
-            "--nocapture",
-            extra_env={"MA_RELAY_E2E_PYTHON": str(Path(sys.executable).resolve())},
+            # Resolving the executable symlink on Unix would lose the project venv.
+            extra_env={"MA_RELAY_E2E_PYTHON": str(Path(sys.executable).absolute())},
         )
         npm("run", "smoke")
     print(

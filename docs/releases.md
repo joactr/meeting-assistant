@@ -7,6 +7,10 @@ client registrations, updater public key and separate runtime-catalog key before
 attempting official release verification. Never commit private keys or tokens.
 
 Run frozen checks and real runtime smoke before `just build` and `just package`.
+`python tooling/run.py smoke` runs the relay against the active Python virtual
+environment. Its test executable handles the same Unix supervisor entry point
+as the desktop; `cargo test` alone skips this scenario unless `MA_RELAY_E2E_PYTHON`
+points to the environment's Python executable.
 The lightweight engine is frozen separately from optional inference workers.
 Each worker family has its own dependency environment and target artifact.
 Packaging inventories actual binaries and dependency/license metadata, not a

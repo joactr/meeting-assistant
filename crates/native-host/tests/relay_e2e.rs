@@ -109,7 +109,16 @@ where
     )
 }
 
-#[tokio::test]
+fn main() -> Result<()> {
+    // Engine::launch re-executes the host on Unix. Dispatch before starting Tokio.
+    #[cfg(unix)]
+    if std::env::args().nth(1).as_deref() == Some("--engine-supervisor") {
+        return native_host::supervisor::unix_watchdog();
+    }
+    relay_e2e_cursor_reset_and_epoch_change_across_restore()
+}
+
+#[tokio::main(flavor = "current_thread")]
 async fn relay_e2e_cursor_reset_and_epoch_change_across_restore() -> Result<()> {
     let Ok(python_raw) = std::env::var("MA_RELAY_E2E_PYTHON") else {
         eprintln!("SKIP: set MA_RELAY_E2E_PYTHON to run real-engine relay E2E test");
