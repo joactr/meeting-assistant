@@ -50,8 +50,9 @@ Rerunning the same release after review reuses matching archives from
 `artifacts/release-local/runtimes/`; changed inputs invalidate the matching review.
 
 Windows builds prioritize System32 Visual C runtimes over unrelated SDK DLLs
-on PATH. Worker NumPy imports must precede the control-input reader: importing
-its native extension while that reader blocks on stdin reproduced a deadlock.
+on PATH. Workers read control frames from a private duplicate of stdin and
+point standard input at NUL: on Windows, native libraries that probe stdin while
+loading (SciPy's Fortran BLAS in Pyannote) otherwise hang behind the blocked reader.
 
 `python tooling/release.py manifest` derives updater entries from actual signed
 payloads. Windows uses NSIS payload plus `.sig`; macOS updater payloads are app

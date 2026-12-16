@@ -123,6 +123,28 @@ class PCMGrant:
             self.memory.close()
 
 
+def _private_control_input() -> BinaryIO:
+    """Move the control pipe off the process stdin before any reader blocks on it.
+
+    On Windows a pending synchronous read serializes every other request on that
+    pipe. Native libraries that probe stdin while loading (e.g. SciPy's Fortran
+    BLAS runtime) then hang until the next control frame arrives, which never
+    comes while initialize is waiting for them. Standard input becomes NUL.
+    """
+    control = os.fdopen(os.dup(0), "rb")
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0)):  # STD_INPUT_HANDLE
+            raise ctypes.WinError(ctypes.get_last_error())
+    return control
+
+
 def serve(
     runtime_factory: Callable[[Path | None, dict[str, Any]], WorkerRuntime], family: str
 ) -> None:
@@ -131,7 +153,7 @@ def serve(
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     output = sys.stdout.buffer
     sys.stdout = sys.stderr
-    source = sys.stdin.buffer
+    source = _private_control_input()
     incoming: Queue[ControlRequest | None] = Queue(maxsize=32)
 
     def reader() -> None:

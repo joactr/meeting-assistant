@@ -3,18 +3,18 @@
   "id": "phonon-2.5",
   "role": "asr",
   "source": "https://huggingface.co/FermionResearch/Phonon-2.5",
-  "revision": "96dad4f3b5b784b1aa595213ea7481bf8a7addcd",
+  "revision": "2af4bb8ccceb66a8ce06c4081bb968f1802c1e58",
   "files": [
     {
       "path": "config.json",
-      "url": "https://huggingface.co/FermionResearch/Phonon-2.5/resolve/96dad4f3b5b784b1aa595213ea7481bf8a7addcd/config.json",
+      "url": "https://huggingface.co/FermionResearch/Phonon-2.5/resolve/2af4bb8ccceb66a8ce06c4081bb968f1802c1e58/config.json",
       "bytes": 1343,
       "sha256": "b89828e6b711f6b324eb99142929dff84bd673051cbc82b4dedcea1f47a6b37f",
       "git_blob_sha1": "d7ece98c88874205c11bdf48f568d8bea6136a23"
     },
     {
       "path": "phonon-2.5.fsq",
-      "url": "https://huggingface.co/FermionResearch/Phonon-2.5/resolve/96dad4f3b5b784b1aa595213ea7481bf8a7addcd/phonon-2.5.fsq",
+      "url": "https://huggingface.co/FermionResearch/Phonon-2.5/resolve/2af4bb8ccceb66a8ce06c4081bb968f1802c1e58/phonon-2.5.fsq",
       "bytes": 156181652,
       "sha256": "49da2dbe8301433caf7486368afa98c8d1a0e0477fbbc465895713ff6b510a66",
       "git_blob_sha1": "915a010e029543239dc9c75f7af1696ab5b69d24"
