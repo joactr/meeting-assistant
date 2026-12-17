@@ -4,6 +4,11 @@ All notable changes to Meeting Assistant are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+- Updated the desktop build tool Vite to 8.3.8 for GHSA-p4f5-76q4-ffq7 (remote code execution through a network-exposed development server). Only development builds use the Vite server; installed apps are unaffected.
+
 ## [1.0.1]
 
 ### Changed
