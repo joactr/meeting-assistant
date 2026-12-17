@@ -4,7 +4,7 @@ All notable changes to Meeting Assistant are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.0.1]
 
 ### Changed
 - **Get started** says what the app does, describes each transcription model (languages, speed, CPU or GPU), offers to keep meeting audio and to add speaker labels, and ends with **Start your first meeting**. The download review opens in place instead of in a second dialog, and explains why installing needs more free space than the download.
