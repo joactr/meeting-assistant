@@ -316,6 +316,25 @@ describe('Capture readiness UX improvements', () => {
     expect(useInterface.getState().autoStart).toBeNull();
   });
 
+  it('New meeting without transcription offers only Create without recording and never auto-starts', async () => {
+    invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
+      const op = args?.command?.operation_id;
+      if (op === 'setup.status') return { asr_ready: false };
+      if (op === 'settings.get') return { item: { settings: { capture: { mode: 'mic' } } } };
+      if (op === 'meetings.create') return { item: { id: 'm-noasr', title: 'No ASR' } };
+      return { items: [] };
+    });
+    useInterface.setState({ autoStart: null, getStartedOpen: false });
+    renderWithRouter(<NewMeeting />, '/');
+    fireEvent.click(await screen.findByRole('button', { name: 'New meeting' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New meeting' });
+    expect(await within(dialog).findByText(/Transcription isn't set up/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Start recording' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create without recording' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New meeting' })).toBeNull());
+    expect(useInterface.getState().autoStart).toBeNull();
+  });
+
   it('Library hides filters when empty without filters and offers an actionable first step without duplicate setup or New meeting buttons', async () => {
     invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string } }) => {
       const op = args?.command?.operation_id;

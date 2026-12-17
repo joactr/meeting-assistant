@@ -55,7 +55,8 @@ function GenerateButton({ meetingId, task, children }: { meetingId: string; task
   const meeting = useResource('meetings.get', { id: meetingId });
   const { failed } = useTask(meetingId, task);
   const empty = text(item(meeting.data).state) === 'draft';
-  return <NeedsLlm><span title={empty ? NO_TRANSCRIPT : undefined}><CommandButton operation="analysis.generate" payload={{ meeting_id: meetingId, task }} disabled={empty}>{failed ? 'Retry' : children}</CommandButton></span></NeedsLlm>;
+  // The Summary & actions tab shows one LlmNotice instead of a setup button per panel.
+  return <NeedsLlm fallback={null}><span title={empty ? NO_TRANSCRIPT : undefined}><CommandButton operation="analysis.generate" payload={{ meeting_id: meetingId, task }} disabled={empty}>{failed ? 'Retry' : children}</CommandButton></span></NeedsLlm>;
 }
 
 export function Citation({ source, number: citationNumber }: { source: RecordData; number?: number }) {

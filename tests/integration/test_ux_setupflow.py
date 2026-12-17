@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 from meeting_assistant.application.inference.catalog import CatalogService
-from meeting_assistant.application.inference.setup import is_ollama_cloud_model
+from meeting_assistant.application.inference.setup import is_ollama_cloud_model, ollama_chat_models
 from meeting_assistant.domain.errors import AppError
 from meeting_assistant.infrastructure.providers.contracts import ProviderError
 from meeting_assistant.infrastructure.workers.developer import target
@@ -238,3 +238,15 @@ async def test_f2_ollama_cloud_model_requires_consent_and_saves_after_consent(
         {"adapter": "ollama", "model": "llama3.2:latest"},
     )
     assert local_saved["profile_id"]
+
+
+def test_ollama_default_is_largest_chat_model_and_skips_embeddings() -> None:
+    # Get started proposes the first listed model, so embedding-only models must never lead.
+    tags = [
+        {"name": "qwen2.5:0.5b", "size": 397_000_000, "details": {"family": "qwen2"}},
+        {"name": "nomic-embed-text:latest", "size": 9_000_000_000, "details": {}},
+        {"name": "bge-m3:latest", "size": 8_000_000_000, "details": {"families": ["bert"]}},
+        {"name": "llama3.1:8b", "size": 4_900_000_000, "details": {"family": "llama"}},
+        {"name": "phi3:mini", "details": {"family": "phi3"}},
+    ]
+    assert ollama_chat_models(tags) == ["llama3.1:8b", "qwen2.5:0.5b", "phi3:mini"]

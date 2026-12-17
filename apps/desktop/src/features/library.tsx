@@ -9,7 +9,7 @@ import { FilterDisclosure } from '../components/controls';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar } from '../components/ui';
 import { VirtualList } from '../components/virtual-list';
 import { PrepareEvent, SeriesMeetings } from './connections';
-import { destinationOf, SetupLink } from './providers';
+import { destinationOf, GetStartedLink } from './providers';
 import { useInterface } from '../lib/ui-store';
 import styles from './workspace.module.css';
 
@@ -22,7 +22,8 @@ const CAPTURE_SOURCE_LABEL: Record<string, string> = {
 };
 
 export function NewMeeting({ trigger = 'New meeting', plain = false }: { trigger?: ReactNode; plain?: boolean }) {
-  const [open, setOpen] = useState(false);
+  const open = useInterface((state) => state.newMeetingOpen);
+  const setOpen = useInterface((state) => state.setNewMeetingOpen);
   const [sourceOverride, setSourceOverride] = useState('');
   const navigate = useNavigate();
   const setAutoStart = useInterface((state) => state.setAutoStart);
@@ -30,6 +31,8 @@ export function NewMeeting({ trigger = 'New meeting', plain = false }: { trigger
   const setup = useResource('setup.status', {}, open);
   const settings = useResource('settings.get', {}, open);
   const languageSelectable = object(setup.data?.asr).language_selectable === true;
+  // Without transcription, starting would fail after creating an empty meeting; only creating is offered.
+  const canRecord = setup.data?.asr_ready !== false;
   const stored = item(settings.data);
   const saved = object(stored.nonsecret_settings ?? stored.settings);
   const defaultSource = text(object(saved.capture).mode, 'both');
@@ -45,8 +48,9 @@ export function NewMeeting({ trigger = 'New meeting', plain = false }: { trigger
       ...(languageSelectable ? [{ name: 'language', label: 'Language', type: 'select' as const, advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'auto', label: 'Detect automatically' }, ...LANGUAGES.map(([value, name]) => ({ value, label: name }))] }] : []),
       { name: 'source', label: 'Capture', type: 'select', advanced: true, value: '', options: [{ value: '', label: 'As in Settings' }, { value: 'both', label: 'Microphone and computer audio' }, { value: 'mic', label: 'Microphone only' }, { value: 'system', label: 'Computer audio only' }] },
       { name: 'pre_briefing', label: 'Agenda', type: 'textarea', advanced: true },
-    ]} onValuesChange={(values) => setSourceOverride(text(values.source))} mapPayload={(payload) => { const { pre_briefing, ...meeting } = payload; return { ...meeting, config: { human_agenda: pre_briefing ?? '' } }; }} submit="Start recording" extraActions={({ pending }) => <button type="submit" data-intent="create" disabled={pending || !nativeAvailable()}>Create without recording</button>} onSuccess={(result) => { const meetingId = id(item(result)); setOpen(false); setSourceOverride(''); if (startAfterCreate.current) setAutoStart(meetingId); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); }}>
-      {settings.isSuccess && sourceSummary && <p className={styles.resumeEmpty}>Recording sources: {sourceSummary}</p>}
+    ]} onValuesChange={(values) => setSourceOverride(text(values.source))} mapPayload={(payload) => { const { pre_briefing, ...meeting } = payload; return { ...meeting, config: { human_agenda: pre_briefing ?? '' } }; }} submit={canRecord ? 'Start recording' : 'Create without recording'} extraActions={canRecord ? ({ pending }) => <button type="submit" data-intent="create" disabled={pending || !nativeAvailable()}>Create without recording</button> : undefined} onSuccess={(result) => { const meetingId = id(item(result)); setOpen(false); setSourceOverride(''); if (startAfterCreate.current && canRecord) setAutoStart(meetingId); void navigate({ to: '/meeting/$meetingId', params: { meetingId } }); }}>
+      {!canRecord && <Notice><span>Transcription isn't set up, so meetings can't record yet.</span><Toolbar><GetStartedLink onClick={() => setOpen(false)} /></Toolbar></Notice>}
+      {canRecord && settings.isSuccess && sourceSummary && <p className={styles.resumeEmpty}>Recording sources: {sourceSummary}</p>}
     </CommandForm></div>
   </Modal>;
 }
@@ -91,7 +95,7 @@ export function ImportMeeting() {
   return <Modal open={open} onOpenChange={(next) => { setOpen(next); if (!next) setPickedProfileId(''); }} trigger={<button>Import audio</button>} title="Import audio">
     {noProfiles ? <>
       <Notice>No transcription profile is set up yet.</Notice>
-      <Toolbar><SetupLink>Set up transcription</SetupLink></Toolbar>
+      <Toolbar><GetStartedLink onClick={() => setOpen(false)} /></Toolbar>
     </> : <form className={styles.settingsForm} onSubmit={(event) => { event.preventDefault(); operation.mutate(); }}>
       <FieldInput field={{ name: 'title', label: 'Meeting name', required: true }} value={title} onChange={(value) => setTitle(text(value))} />
       <FieldInput field={{ name: 'profile_id', label: 'Transcription profile', type: 'select', required: true, options: [...(profileId ? [] : [{ value: '', label: 'Choose profile' }]), ...asrProfiles.map((profile) => ({ value: id(profile), label: label(profile) }))] }} value={profileId} onChange={(value) => setPickedProfileId(text(value))} />

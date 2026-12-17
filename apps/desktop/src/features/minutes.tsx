@@ -44,6 +44,9 @@ function versionReasonLabel(reason: unknown): string {
   }
 }
 
+/** True when at least one section has text; minutes made without AI or notes are all empty. */
+export const hasMinutesContent = (minutes: RecordData): boolean => array(minutes.sections).some((section) => text(section.text ?? section.body).trim() !== '');
+
 /** One heading and one text box per section. The engine keeps the section set fixed (ids and sources), so sections can be edited but not added or removed. */
 export function MinutesEditor({ meetingId, current, onEdited }: { meetingId: string; current: RecordData; onEdited?: (result: RecordData) => void }) {
   const [open, setOpen] = useState(false);

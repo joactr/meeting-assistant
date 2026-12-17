@@ -221,8 +221,11 @@ describe('F8 Import audio', () => {
     expect(setupButton).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Choose file and import' })).not.toBeInTheDocument();
 
+    // Setup happens in Get started: the import dialog closes and the shared dialog state opens.
     await user.click(setupButton);
-    expect(await screen.findByText('Settings destination')).toBeInTheDocument();
+    expect(useInterface.getState().getStartedOpen).toBe(true);
+    await waitFor(() => expect(screen.queryByText(/No transcription profile is set up yet/i)).not.toBeInTheDocument());
+    useInterface.getState().setGetStartedOpen(false);
   });
 
   it('defaults to configured ASR profile and shows local vs remote destination accurately', async () => {

@@ -992,4 +992,35 @@ describe('frontend review regressions', () => {
     expect(details2).toHaveTextContent('some_unmapped_internal_code');
     expect(screen.getByRole('alert').textContent?.replace(details2?.textContent ?? '', '')).not.toContain('some_unmapped_internal_code');
   });
+
+  it('CaptureAlert says when kept audio hits the storage limit, keeps the transcript going and offers no Restart capture', async () => {
+    let listener: ((event: { payload: Record<string, unknown> }) => void) | undefined;
+    listen.mockImplementation(async (_name: string, cb: (event: { payload: Record<string, unknown> }) => void) => {
+      listener = cb;
+      return () => { listener = undefined; };
+    });
+    invoke.mockImplementation(async (_command: string, args: { command?: { operation_id?: string; payload?: { collection?: string } } }) => {
+      if (args?.command?.operation_id === 'entity.list' && args.command.payload?.collection === 'capture_sources') {
+        return { items: [{ id: 'src-mic', source_index: 0, source_kind: 'mic' }] };
+      }
+      return { items: [] };
+    });
+
+    render(<QueryClientProvider client={makeClient()}><CaptureAlert meeting={{ id: 'm-cap', state: 'recording' }} /></QueryClientProvider>);
+    await waitFor(() => expect(listener).toBeDefined());
+    act(() => {
+      listener?.({ payload: { type: 'native.media.cap', data: { meeting_id: 'm-other', source_index: 0, message: 'Media cap reached; new audio no longer retained' } } });
+    });
+    expect(screen.queryByText(/storage limit/)).not.toBeInTheDocument();
+
+    act(() => {
+      listener?.({ payload: { type: 'native.media.cap', data: { meeting_id: 'm-cap', source_index: 0, message: 'Media cap reached; new audio no longer retained' } } });
+    });
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent(/audio is no longer saved since \d{1,2}:\d{2}/);
+    expect(notice).toHaveTextContent('The transcript continues.');
+    expect(screen.queryByRole('button', { name: 'Restart capture' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/storage limit/)).not.toBeInTheDocument();
+  });
 });

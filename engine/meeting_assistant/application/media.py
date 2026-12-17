@@ -49,7 +49,7 @@ def register_media(w: Workspace, r: CommandRegistry) -> None:
         require(
             bool(policy),
             "asr_unavailable",
-            "Select a ready ASR profile for file import.",
+            "Transcription isn't set up. Choose a transcription model before importing.",
             status=503,
         )
         assert w.inference is not None
@@ -170,7 +170,12 @@ def register_media(w: Workspace, r: CommandRegistry) -> None:
             or ({"model_profile_id": p["profile_id"]} if p.get("profile_id") else None)
             or meeting["config_snapshot"].get("asr_policy")
         )
-        require(bool(policy), "asr_unavailable", "Choose a ready ASR policy.", status=503)
+        require(
+            bool(policy),
+            "asr_unavailable",
+            "Transcription isn't set up. Choose a transcription model first.",
+            status=503,
+        )
         assert w.inference is not None
         assert policy is not None
         await w.inference.preflight_asr(policy)

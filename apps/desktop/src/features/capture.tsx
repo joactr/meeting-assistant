@@ -10,7 +10,7 @@ import { array, clock, id, item, items, label, number, object, revision, text, t
 import { useCursorResource } from '../lib/paged-query';
 import { ActionMenu } from '../components/controls';
 import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, Details, EditResource, Empty, ErrorNotice, Modal, Notice, Panel, Toolbar, useOpenState } from '../components/ui';
-import { destinationOf, PROVIDERS, settingsTabs, SetupLink } from './providers';
+import { choiceLabel, destinationOf, GetStartedLink, modelDisplayName, PROVIDERS, settingsTabs } from './providers';
 import { useInterface } from '../lib/ui-store';
 import { LANGUAGES } from './library';
 import styles from './workspace.module.css';
@@ -74,6 +74,9 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
   const devices = useNativeResource('audio_devices', {}, draft);
   const settings = useResource('settings.get', {}, draft);
   const vocabulary = useResource('meetings.vocabulary_check', { meeting_id: id(meeting) }, draft);
+  // The readiness strip explains a missing model; starting would only fail with asr_unavailable.
+  const setup = useResource('setup.status', {}, draft);
+  const asrMissing = setup.data?.asr_ready === false;
   const acknowledgementKey = text(vocabulary.data?.acknowledgement_key);
   const config = object(meeting.config_snapshot);
   const sourceMode = text(config.source, 'both');
@@ -101,7 +104,7 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
   const omittedTerms = vocabulary.data?.omitted;
   const omitted = Array.isArray(omittedTerms) ? omittedTerms.map((term) => typeof term === 'string' ? term : label(object(term))) : [];
   const setupFailed = draft && (devices.isError || settings.isError);
-  const ready = devices.isSuccess && settings.isSuccess && (vocabulary.isSuccess || vocabulary.isError) && missing.length === 0;
+  const ready = devices.isSuccess && settings.isSuccess && (vocabulary.isSuccess || vocabulary.isError) && missing.length === 0 && !asrMissing;
   const autoStart = useInterface((s) => s.autoStart);
   const setAutoStart = useInterface((s) => s.setAutoStart);
   const begin = (): void => { if (omitted.length > 0) setStartOpen(true); else command.mutate('start'); };
@@ -115,14 +118,14 @@ export function CaptureControls({ meeting }: { meeting: RecordData }) {
   useEffect(() => {
     if (autoStart !== id(meeting) || !draft) return;
     // Missing devices or failed setup queries: stop waiting and let the notice below explain.
-    if ((devices.isSuccess && missing.length > 0) || devices.isError || settings.isError) { setAutoStart(null); return; }
+    if ((devices.isSuccess && missing.length > 0) || devices.isError || settings.isError || asrMissing) { setAutoStart(null); return; }
     if (ready) { setAutoStart(null); begin(); }
-  }, [autoStart, ready, draft, devices.isSuccess, devices.isError, settings.isError, missing.length]);
+  }, [autoStart, ready, draft, devices.isSuccess, devices.isError, settings.isError, missing.length, asrMissing]);
   const retryDevices = (): void => {
     void devices.refetch();
     if (settings.isError) void settings.refetch();
   };
-  const failure = command.error ? <ErrorNotice error={command.error}>{command.error instanceof ApplicationError && command.error.code === 'asr_unavailable' && <SetupLink />}</ErrorNotice> : null;
+  const failure = command.error ? <ErrorNotice error={command.error}>{command.error instanceof ApplicationError && command.error.code === 'asr_unavailable' && <GetStartedLink />}</ErrorNotice> : null;
   return <>
     {/* Only states that can act get a control: processing, stopping, starting and complete show none. */}
     <Toolbar>
@@ -199,10 +202,10 @@ export function CaptureReadiness({ meeting }: { meeting: RecordData }) {
       <div className={styles.readinessItem}>
         <span className={styles.readinessLabel}>Transcription</span>
         {activeDownload ? <span className={styles.readinessProgress}>
-          <span>{label(activeDownload)}</span>
-          <progress value={downloadDone} max={downloadTotal || 1} aria-label={`${label(activeDownload)} download progress`} />
+          <span>{modelDisplayName(activeDownload)}</span>
+          <progress value={downloadDone} max={downloadTotal || 1} aria-label={`${modelDisplayName(activeDownload)} download progress`} />
           <small>{download.state === 'extracting' ? 'Installing…' : downloadTotal > 0 ? `${downloadPercent}%` : 'Downloading…'}</small>
-        </span> : asrReady ? <span><Badge tone="success">Ready</Badge>{text(asr.label) && <> {text(asr.label)}</>}</span> : asrMissing ? <span><Badge tone="warning">Not set up</Badge> <SetupLink /></span> : <span>Checking…</span>}
+        </span> : asrReady ? <span><Badge tone="success">Ready</Badge>{choiceLabel(asr) && <> {choiceLabel(asr)}</>}</span> : asrMissing ? <span><Badge tone="warning">Not set up</Badge> <GetStartedLink /></span> : <span>Checking…</span>}
       </div>
       {destination && <div className={styles.readinessItem}>
         <span className={styles.readinessLabel}>Destination</span>

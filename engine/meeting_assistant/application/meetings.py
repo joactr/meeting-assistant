@@ -291,7 +291,7 @@ def register_meetings(w: Workspace, r: CommandRegistry) -> None:
             require(
                 w.inference is not None and bool(item["config_snapshot"].get("asr_policy")),
                 "asr_unavailable",
-                "Select a ready ASR model/profile before starting. No audio is sent to an alternative provider.",
+                "Transcription isn't set up. Choose a transcription model before recording.",
                 status=503,
             )
             assert w.inference is not None

@@ -5,17 +5,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApplicationError, nativeAvailable, nativeRequest, request } from '../lib/bridge';
 import { useNativeResource, useResource } from '../lib/queries';
 import { updatePreferences } from '../lib/preferences';
-import { array, humanize, id, items, label, number, object, revision, text, type Json, type RecordData } from '../lib/data';
-import { AsyncView, Badge, CommandButton, CommandForm, ConfirmCommand, Details, Empty, ErrorNotice, FieldInput, Grid, Modal, Notice, Panel, Toolbar, type Field } from '../components/ui';
+import { array, humanize, id, item, items, label, number, object, revision, text, type Json, type RecordData } from '../lib/data';
+import { AsyncView, Badge, buttonClass, CommandButton, CommandForm, ConfirmCommand, Details, Empty, ErrorNotice, FieldInput, Grid, Modal, Notice, Panel, Toolbar, type Field } from '../components/ui';
 import { FilterDisclosure } from '../components/controls';
 import { LANGUAGES } from './library';
+import { useInterface } from '../lib/ui-store';
 import styles from './workspace.module.css';
 
 /** Settings tab labels in order; the tab set persists its selection under their joined key. */
 export const settingsTabs = ['Transcription & AI', 'Audio', 'Meetings', 'Integrations', 'Privacy & data', 'App'];
 
 /** Opens Settings on the Transcription & AI tab. */
-export function SetupLink({ children = 'Set up transcription' }: { children?: ReactNode }) {
+export function SetupLink({ children = 'Open Settings' }: { children?: ReactNode }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const open = useMutation({ mutationFn: async () => {
@@ -24,6 +25,12 @@ export function SetupLink({ children = 'Set up transcription' }: { children?: Re
     await navigate({ to: '/settings' });
   } });
   return <button type="button" disabled={open.isPending} onClick={() => open.mutate()}>{children}</button>;
+}
+
+/** Opens the Get started dialog, where a transcription model is chosen and downloaded; `onClick` first closes the caller's dialog. */
+export function GetStartedLink({ children = 'Set up transcription', onClick }: { children?: ReactNode; onClick?: () => void }) {
+  const setOpen = useInterface((state) => state.setGetStartedOpen);
+  return <button type="button" onClick={() => { onClick?.(); setOpen(true); }}>{children}</button>;
 }
 
 const taskLabels: Record<string, string> = { asr: 'Transcription', diarization: 'Speakers', cues: 'Live suggestions', summary: 'Summary', actions: 'Actions', topics: 'Topics', artifacts: 'Artifacts', minutes: 'Minutes', briefings: 'Briefings', ask: 'Ask', digest: 'Digest', embeddings: 'Search by meaning', general: 'All AI tasks' };
@@ -151,7 +158,7 @@ export function LlmSetup() {
   const formGeneration = useRef(0);
   const adapter = choice || text(active.adapter) || adapters[0] || 'ollama';
   const onActive = adapter === text(active.adapter);
-  const modelValue = model ?? (onActive ? text(active.model_id) : '');
+  const typedModel = model ?? (onActive ? text(active.model_id) : '');
   const endpointValue = endpoint ?? (onActive ? text(activeConnection?.endpoint) : '');
   const isOllama = adapter === 'ollama';
   const needsEndpoint = adapter === 'openai-compatible' || adapter === 'azure-openai';
@@ -161,8 +168,11 @@ export function LlmSetup() {
   // A typed key counts once the vault holds that exact text: stored on blur, or by Save when Save comes first.
   const keyRef = keyText ? (stored.value === keyText ? stored.ref : '') : savedRef;
   const endpointValid = !needsEndpoint || isValidModelsEndpoint(endpointValue);
-  const destination = consentHost(adapter, endpointValue, modelValue);
   const ollamaListed = useResource('setup.models', { adapter }, adapters.length > 0 && isOllama);
+  // The engine lists Ollama's chat models largest first; the first is the default.
+  const ollamaModels = isOllama ? items(ollamaListed.data).map(id).filter(Boolean) : [];
+  const modelValue = typedModel || ollamaModels[0] || '';
+  const destination = consentHost(adapter, endpointValue, modelValue);
   const listModels = useMutation({
     mutationFn: async (submitted: { generation: number; adapter: string; endpoint: string; needsEndpoint: boolean; keyText: string; keyRef: string; acceptedDestination: boolean }) => {
       const secret = submitted.keyText && !submitted.keyRef ? text((await request('secrets.store', { value: submitted.keyText })).secret_ref) : submitted.keyRef;
@@ -223,7 +233,9 @@ export function LlmSetup() {
     <FieldInput field={{ name: 'provider', label: 'Provider', type: 'select', options: adapters.map((value) => ({ value, label: value === 'ollama' && running ? 'Ollama (running on this computer)' : PROVIDERS[value] ?? value })) }} value={adapter} onChange={(value) => choose(text(value))} />
     {needsEndpoint && <FieldInput field={{ name: 'endpoint', label: 'Endpoint', required: true }} value={endpointValue} onChange={(value) => { formGeneration.current += 1; setEndpoint(text(value)); setAgreed(false); setFetchedModels(null); listModels.reset(); }} />}
     {!isOllama && <SecretInput key={`${adapter}:${keyVersion}`} label="API key" saved={Boolean(savedRef) && !keyText} onInput={updateKey} onStored={(ref, value) => setStored({ ref, value })} />}
-    <FieldInput field={{ name: 'model', label: 'Model', required: true, ...(available.length > 0 ? { suggestions: available.map(id) } : {}) }} value={modelValue} onChange={(value) => { const next = text(value); setModel(next); if (consentHost(adapter, endpointValue, next) !== destination) setAgreed(false); }} />
+    {ollamaModels.length > 0
+      ? <FieldInput field={{ name: 'model', label: 'Model', type: 'select', required: true, options: [...(ollamaModels.includes(modelValue) ? [] : [modelValue]), ...ollamaModels].map((name) => ({ value: name, label: name })) }} value={modelValue} onChange={(value) => setModel(text(value))} />
+      : <FieldInput field={{ name: 'model', label: 'Model', required: true, ...(available.length > 0 ? { suggestions: available.map(id) } : {}) }} value={modelValue} onChange={(value) => { const next = text(value); setModel(next); if (consentHost(adapter, endpointValue, next) !== destination) setAgreed(false); }} />}
     {askConsent && <label className={styles.check}><input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />Send meeting data to {destination}</label>}
     {!isOllama && (adapter === 'openrouter' || adapter === 'openai' || adapter === 'openai-compatible') && <Toolbar>
       <button type="button" title={listModelsDisabledReason} disabled={!nativeAvailable() || !canRequestModels || !modelsConsented || listModels.isPending} onClick={() => listModels.mutate({ generation: formGeneration.current, adapter, endpoint: endpointValue.trim(), needsEndpoint, keyText, keyRef, acceptedDestination: Boolean(destination) && (agreed || (consented && !consentError)) })}>{listModels.isPending ? 'Loading models…' : 'List models'}</button>
@@ -248,10 +260,16 @@ export function LlmSetupButton({ children = 'Set up AI…' }: { children?: React
   return <Modal trigger={<button type="button">{children}</button>} title="AI for summaries"><LlmSetup /></Modal>;
 }
 
-/** Shows `children` once summaries have an AI provider, and the setup button until then. */
-export function NeedsLlm({ children }: { children: ReactNode }) {
+/** Shows `children` once summaries have an AI provider, and `fallback` (the setup button) until then. */
+export function NeedsLlm({ children, fallback = <LlmSetupButton /> }: { children: ReactNode; fallback?: ReactNode }) {
   const status = useResource('setup.status');
-  return status.data?.llm_ready === false ? <LlmSetupButton /> : <>{children}</>;
+  return status.data?.llm_ready === false ? <>{fallback}</> : <>{children}</>;
+}
+
+/** One notice for a whole tab of AI results, instead of a setup button on each panel. */
+export function LlmNotice({ children }: { children: ReactNode }) {
+  const status = useResource('setup.status');
+  return status.data?.llm_ready === false ? <Notice><span>{children}</span><Toolbar><LlmSetupButton /></Toolbar></Notice> : null;
 }
 
 /** Where a connection sends data: the canonical destination the engine persists on the row and stores in consents. */
@@ -280,6 +298,23 @@ const MODEL_NAMES: Record<string, string> = {
 export const modelDisplayName = (entry: RecordData): string => {
   const explicit = text(entry.title ?? entry.display_name ?? entry.name);
   return explicit || MODEL_NAMES[id(entry)] || label(entry);
+};
+/** A routed task's model by product name; the engine reports the catalog id. */
+export const choiceLabel = (choice: RecordData): string => MODEL_NAMES[text(choice.model_id)] ?? text(choice.label);
+/** What each local model is good at; the catalog carries sizes and licenses, not this. */
+const MODEL_NOTES: Record<string, string> = {
+  'whisper-large-v3-turbo': '99 languages · fast, good accuracy',
+  'whisper-large-v3': '99 languages · most accurate Whisper, slower',
+  'whisper-small-multilingual': '99 languages · lightest, less accurate',
+  'parakeet-tdt-v3-int8': '25 European languages · fast',
+  'phonon-2.5': '25 languages · Parakeet retrained by Fermion Research',
+  'cohere-transcribe-2.0-nano': '14 languages · small',
+  'cohere-transcribe-2.0': '14 languages · large, high accuracy',
+  'community-1': 'Tells speakers apart in the transcript',
+};
+const modelNote = (entry: RecordData): string => {
+  const note = MODEL_NOTES[id(entry)];
+  return note ? `${note} · ${entry.gpu === true ? 'uses your NVIDIA GPU' : 'runs on the CPU'}` : '';
 };
 const modelBytes = (entry: RecordData): number => typeof entry.bytes === 'number' ? entry.bytes : array(entry.files).reduce((total, file) => total + number(file.bytes), 0);
 
@@ -359,7 +394,7 @@ function ModelCard({ entry, catalogItems, inUse }: { entry: RecordData; catalogI
 }
 
 /** License review and download; the engine also switches the model's task to it. */
-function ModelDownload({ entry, catalogItems }: { entry: RecordData; catalogItems: RecordData[] }) {
+function ModelDownload({ entry, catalogItems, onReview }: { entry: RecordData; catalogItems: RecordData[]; onReview?: () => void }) {
   const client = useQueryClient();
   const download = object(entry.download);
   const done = number(download.done);
@@ -410,13 +445,12 @@ function ModelDownload({ entry, catalogItems }: { entry: RecordData; catalogItem
       {(Boolean(retry.error) || Boolean(cancel.error)) && <ErrorNotice error={retry.error ?? cancel.error} />}
     </>;
   }
-  return <ModelDownloadDialog entry={entry} catalogItems={catalogItems} />;
+  return onReview ? <button type="button" onClick={onReview}>Review download…</button> : <ModelDownloadDialog entry={entry} catalogItems={catalogItems} />;
 }
 
-function ModelDownloadDialog({ entry, catalogItems }: { entry: RecordData; catalogItems: RecordData[] }) {
-  const [open, setOpen] = useState(false);
+/** Size, hardware and licenses, then Download. `onCancel` adds a Back button when shown in place. */
+function DownloadReview({ entry, catalogItems, onDone, onCancel }: { entry: RecordData; catalogItems: RecordData[]; onDone: () => void; onCancel?: () => void }) {
   const license = object(entry.license);
-  const name = modelDisplayName(entry);
   const { runtime, modelSize, runtimeSize, totalSize, diskBytes } = downloadPlan(entry, catalogItems);
   const hardware = entry.gpu === true
     ? (gpuHardwareVerified(runtime) ? 'NVIDIA GPU detected' : 'Requires a compatible NVIDIA GPU')
@@ -424,34 +458,50 @@ function ModelDownloadDialog({ entry, catalogItems }: { entry: RecordData; catal
   const licenseSpdx = text(license.spdx ?? entry.license_spdx);
   const runtimeLicense = runtime && runtimeSize > 0 ? object(runtime.license) : null;
   const runtimeLicenseSpdx = runtimeLicense ? text(runtimeLicense.spdx) : '';
-  return <Modal open={open} onOpenChange={setOpen} trigger={<button type="button">Review download…</button>} title={name}>
+  return <div className={styles.settingsForm}>
     <dl>
       <dt>Processing</dt><dd>On this computer ({hardware})</dd>
       <dt>Total download</dt><dd>{formatSize(totalSize)}</dd>
       {runtimeSize > 0 && <><dt>Includes</dt><dd>{modelSize ? `Model (${formatSize(modelSize)}) and runtime (${formatSize(runtimeSize)})` : 'Runtime only. The model is already installed.'}</dd></>}
-      {diskBytes > 0 && <><dt>Disk space needed</dt><dd>{formatSize(diskBytes)}</dd></>}
+      {diskBytes > 0 && <><dt>Free space needed</dt><dd>{formatSize(diskBytes)} while installing (the download is checked and unpacked first)</dd></>}
       {licenseSpdx && <><dt>Model license</dt><dd>{licenseSpdx}</dd></>}
     </dl>
     <Details value={entry} title="Technical details" />
     {text(license.text ?? entry.license_text) && <details><summary>Model license terms</summary><p className={styles.preWrap}>{text(license.text ?? entry.license_text)}</p></details>}
     {runtimeLicense && <details><summary>Runtime license terms</summary><p>{runtimeLicenseSpdx}</p><p className={styles.preWrap}>{text(runtimeLicense.text)}</p></details>}
-    <CommandForm operation="catalog.download" fixed={{ id: id(entry), accepted_license: true, accepted_destination: true }} fields={[]} submit="Download" confirm="I accept the license terms." onSuccess={() => setOpen(false)} />
+    <CommandForm operation="catalog.download" fixed={{ id: id(entry), accepted_license: true, accepted_destination: true }} fields={[]} submit="Download" confirm="I accept the license terms." onSuccess={onDone} extraActions={onCancel && <button type="button" onClick={onCancel}>Back</button>} />
+  </div>;
+}
+
+function ModelDownloadDialog({ entry, catalogItems }: { entry: RecordData; catalogItems: RecordData[] }) {
+  const [open, setOpen] = useState(false);
+  return <Modal open={open} onOpenChange={setOpen} trigger={<button type="button">Review download…</button>} title={modelDisplayName(entry)}>
+    <DownloadReview entry={entry} catalogItems={catalogItems} onDone={() => setOpen(false)} />
   </Modal>;
 }
 
+/** One model in a dialog (Get started, Change): the download review opens in place, not in a second dialog. */
 function ModelRow({ entry, catalogItems, current, recommended = false }: { entry: RecordData; catalogItems: RecordData[]; current: string; recommended?: boolean }) {
+  const [reviewing, setReviewing] = useState(false);
   const installed = entry.installed === true;
   const name = modelDisplayName(entry);
+  const note = modelNote(entry);
   const { modelSize, runtimeSize, totalSize } = downloadPlan(entry, catalogItems);
   const detail = runtimeSize ? (modelSize ? ' including runtime' : ' for the runtime') : '';
-  return <article className={styles.aiRow}>
-    <div>
-      <strong>{name}</strong>
-      {recommended && <span>Recommended</span>}
-      <span>{installed ? 'Installed' : `${formatSize(totalSize)} download${detail}`}</span>
-    </div>
-    {installed && id(entry) === current ? <Badge tone="success">In use</Badge> : installed ? <CommandButton operation="catalog.download" payload={{ id: id(entry), accepted_license: true, accepted_destination: true }}>Use</CommandButton> : <ModelDownload entry={entry} catalogItems={catalogItems} />}
-  </article>;
+  const review = reviewing && !installed && !downloading(entry);
+  // One block, so lists that lay rows out side by side keep the review under its row.
+  return <div>
+    <article className={styles.aiRow}>
+      <div>
+        <strong>{name}</strong>
+        {recommended && <span>Recommended</span>}
+        {note && <span>{note}</span>}
+        <span>{installed ? 'Installed' : `${formatSize(totalSize)} download${detail}`}</span>
+      </div>
+      {installed && id(entry) === current ? <Badge tone="success">In use</Badge> : installed ? <CommandButton operation="catalog.download" payload={{ id: id(entry), accepted_license: true, accepted_destination: true }}>Use</CommandButton> : review ? null : <ModelDownload entry={entry} catalogItems={catalogItems} onReview={() => setReviewing(true)} />}
+    </article>
+    {review && <DownloadReview entry={entry} catalogItems={catalogItems} onDone={() => setReviewing(false)} onCancel={() => setReviewing(false)} />}
+  </div>;
 }
 
 function ModelList({ role, current }: { role: string; current: string }) {
@@ -473,18 +523,19 @@ export function AiSettings() {
   return <Panel><AsyncView query={status}>{(data) => aiRows.map(([role, title, noun]) => {
     const choice = data[role] ? object(data[role]) : null;
     const speakerState = role === 'diarization' ? text(choice?.state) : '';
-    return <article key={role} className={styles.aiRow}><div><span className={styles.aiTitle}>{title}</span><strong>{choice ? <>{text(choice.label)}{(choice.gpu === true || text(choice.adapter) !== text(choice.label)) && <> <Badge>{choice.gpu === true ? 'GPU' : PROVIDERS[text(choice.adapter)] ?? text(choice.adapter)}</Badge></>}{speakerState && <> <Badge tone={speakerState === 'ready' ? 'success' : 'neutral'}>{speakerStateLabel(speakerState)}</Badge></>}</> : 'Not set up'}</strong></div><Modal trigger={<button aria-label={`${choice ? 'Change' : 'Set up'} ${noun}`}>{choice ? 'Change' : 'Set up'}</button>} title={title}>{role === 'llm' ? <LlmSetup /> : <ModelList role={role} current={text(choice?.model_id, '')} />}</Modal></article>;
+    return <article key={role} className={styles.aiRow}><div><span className={styles.aiTitle}>{title}</span><strong>{choice ? <>{choiceLabel(choice)}{(choice.gpu === true || (role === 'llm' && text(choice.adapter) !== text(choice.label))) && <> <Badge>{choice.gpu === true ? 'GPU' : PROVIDERS[text(choice.adapter)] ?? text(choice.adapter)}</Badge></>}{speakerState && <> <Badge tone={speakerState === 'ready' ? 'success' : 'neutral'}>{speakerStateLabel(speakerState)}</Badge></>}</> : 'Not set up'}</strong></div><Modal trigger={<button aria-label={`${choice ? 'Change' : 'Set up'} ${noun}`}>{choice ? 'Change' : 'Set up'}</button>} title={title}>{role === 'llm' ? <LlmSetup /> : <ModelList role={role} current={text(choice?.model_id, '')} />}</Modal></article>;
   })}</AsyncView></Panel>;
 }
 
 const GET_STARTED = 'get-started';
 
-/** Open state for the Get started dialog; opens itself once on first launch while transcription is unset. */
+/** Open state for the Get started dialog (shared, so any "Set up transcription" opens it); opens itself once on first launch while transcription is unset. */
 export function useGetStarted() {
   const client = useQueryClient();
   const setup = useResource('setup.status');
   const preferences = useNativeResource('native_preferences_get');
-  const [open, setOpen] = useState(false);
+  const open = useInterface((state) => state.getStartedOpen);
+  const setOpen = useInterface((state) => state.setGetStartedOpen);
   const shown = text(object(object(preferences.data?.preferences ?? preferences.data).selected_tabs)[GET_STARTED]);
   useEffect(() => {
     if (setup.data?.asr_ready !== false || !preferences.isSuccess || shown || !nativeAvailable()) return;
@@ -492,6 +543,25 @@ export function useGetStarted() {
     void updatePreferences({ selected_tabs: { [GET_STARTED]: 'shown' } }).then(() => client.invalidateQueries({ queryKey: ['native'] }));
   }, [setup.data?.asr_ready, preferences.isSuccess]);
   return [open, setOpen] as const;
+}
+
+/** Audio is not kept unless chosen; say so before the first meeting, since only kept audio can be transcribed again. */
+function KeepAudioSetup() {
+  const settings = useResource('settings.get');
+  const client = useQueryClient();
+  const stored = item(settings.data);
+  const saved = object(stored.nonsecret_settings ?? stored.settings);
+  const recording = object(saved.recording);
+  const days = saved.retention_days === null ? null : number(saved.retention_days ?? 7);
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => request('settings.save', { expected_revision: revision(stored) ?? 1, settings: { recording: { ...recording, enabled } } }),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['engine'] }); },
+  });
+  return <div className={styles.settingsForm}>
+    <label className={styles.check}><input type="checkbox" checked={recording.enabled === true} disabled={!nativeAvailable() || !settings.isSuccess || save.isPending} onChange={(event) => save.mutate(event.target.checked)} />{days === null ? 'Keep meeting audio' : `Keep meeting audio for ${days} day${days === 1 ? '' : 's'}`}</label>
+    <small>Off by default. Kept audio can be played back and transcribed again with another model. Get everyone's consent first.</small>
+    {Boolean(save.error) && <ErrorNotice error={save.error} />}
+  </div>;
 }
 
 function SummarySetup() {
@@ -558,26 +628,39 @@ function SummarySetup() {
   return <LlmSetup />;
 }
 
-/** First-run setup: pick transcription, then optional summaries. */
+/** First-run setup: what the app does, transcription, audio, optional summaries, then the first meeting. */
 export function GetStarted({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const status = useResource('setup.status');
   const catalog = useCatalog();
+  const setNewMeetingOpen = useInterface((state) => state.setNewMeetingOpen);
   const allItems = items(catalog.data);
   const asr = allItems.filter((row) => row.role === 'asr' && !row.blocked_reason);
   const recommended = asr.find((row) => id(row) === 'whisper-large-v3-turbo' && row.gpu === true) ?? asr.find((row) => id(row) === 'parakeet-tdt-v3-int8') ?? asr[0];
   const current = text(object(status.data?.asr).model_id, '');
+  const speakers = allItems.filter((row) => row.role === 'diarization' && !row.blocked_reason);
+  const currentSpeakers = text(object(status.data?.diarization).model_id, '');
   const anyDownloading = allItems.some(downloading);
   const ready = status.data?.asr_ready === true;
-  const closeLabel = anyDownloading ? 'Continue in background' : ready ? 'Done' : 'Skip for now';
+  const closeLabel = anyDownloading ? 'Continue in background' : ready ? 'Close' : 'Skip for now';
   return <Modal open={open} onOpenChange={onOpenChange} title="Get started">
+    <p>Meeting Assistant records your meetings and transcribes them on this computer. Choose a transcription model to begin; summaries are optional.</p>
     <h3>Local transcription</h3>
     <AsyncView query={catalog} isEmpty={asr.length === 0} empty={<Empty title="No local transcription models available" />}>{() => <>
       {recommended && <ModelRow entry={recommended} catalogItems={allItems} current={current} recommended />}
       {asr.length > 1 && <FilterDisclosure title="Other models">{asr.filter((row) => row !== recommended).map((row) => <ModelRow key={id(row)} entry={row} catalogItems={allItems} current={current} />)}</FilterDisclosure>}
     </>}</AsyncView>
+    <h3>Audio</h3>
+    <KeepAudioSetup />
+    {speakers.length > 0 && <>
+      <h3>Speaker labels (optional)</h3>
+      {speakers.map((row) => <ModelRow key={id(row)} entry={row} catalogItems={allItems} current={currentSpeakers} />)}
+    </>}
     <h3>Summaries (optional)</h3>
     <SummarySetup />
-    <button type="button" onClick={() => onOpenChange(false)}>{closeLabel}</button>
+    <Toolbar>
+      {ready && <button type="button" className={buttonClass.primary} onClick={() => { onOpenChange(false); setNewMeetingOpen(true); }}>Start your first meeting</button>}
+      <button type="button" onClick={() => onOpenChange(false)}>{closeLabel}</button>
+    </Toolbar>
   </Modal>;
 }
 

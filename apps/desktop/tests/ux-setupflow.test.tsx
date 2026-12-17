@@ -182,9 +182,10 @@ describe('SetupFlow UX improvements (F1, F2, M9)', () => {
       </QueryClientProvider>,
     );
 
-    // Only one close button: "Skip for now" when ASR is not ready (not both Skip for now + Done).
+    // Only one close button: "Skip for now" when ASR is not ready; no first-meeting step yet.
     expect(await screen.findByRole('button', { name: 'Skip for now' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start your first meeting' })).not.toBeInTheDocument();
 
     // Summaries section is explicitly optional and has no duplicate heading.
     expect(screen.getByRole('heading', { name: 'Summaries (optional)' })).toBeInTheDocument();
@@ -195,7 +196,7 @@ describe('SetupFlow UX improvements (F1, F2, M9)', () => {
     fireEvent.click(otherBtn);
     expect(await screen.findByLabelText(/Provider/i)).toBeInTheDocument();
 
-    // When ASR becomes ready, the single close button switches to "Done".
+    // When ASR becomes ready, the close button reads "Close" and the first meeting is offered.
     asrReady = true;
     await act(async () => {
       await client.invalidateQueries({ queryKey: ['engine', 'setup.status'] });
@@ -205,7 +206,8 @@ describe('SetupFlow UX improvements (F1, F2, M9)', () => {
         <GetStarted open={true} onOpenChange={() => undefined} />
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start your first meeting' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Skip for now' })).not.toBeInTheDocument();
   });
 
@@ -267,8 +269,10 @@ describe('SetupFlow UX improvements (F1, F2, M9)', () => {
     const review = await screen.findByRole('button', { name: /Review download/ });
     expect(screen.queryByLabelText(/Provider/i)).not.toBeInTheDocument();
     fireEvent.click(review);
+    // The review opens in place inside Get started, not in a second dialog.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(await screen.findByText('2.9 GiB')).toBeInTheDocument();
-    expect(screen.getByText('9.7 GiB')).toBeInTheDocument();
+    expect(screen.getByText(/^9\.7 GiB while installing/)).toBeInTheDocument();
     expect(screen.getByText(/requires a compatible NVIDIA GPU/i)).toBeInTheDocument();
     const download = screen.getByRole('button', { name: 'Download' });
     expect(download).toBeDisabled();

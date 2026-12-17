@@ -25,6 +25,12 @@ interface InterfaceState {
   playbackMedia: PlaybackSelection | null;
   panel: string;
   shortcutsOpen: boolean;
+  /** The Get started dialog; any "Set up transcription" control opens it. */
+  getStartedOpen: boolean;
+  setGetStartedOpen: (open: boolean) => void;
+  /** The New meeting dialog; Get started opens it for the first meeting. */
+  newMeetingOpen: boolean;
+  setNewMeetingOpen: (open: boolean) => void;
   /** Start capture as soon as the newly created meeting is ready. */
   autoStart: string | null;
   setAutoStart: (id: string | null) => void;
@@ -46,6 +52,10 @@ export const useInterface = create<InterfaceState>((set) => ({
   playbackMedia: null,
   panel: 'Transcript',
   shortcutsOpen: false,
+  getStartedOpen: false,
+  setGetStartedOpen: (getStartedOpen) => set({ getStartedOpen }),
+  newMeetingOpen: false,
+  setNewMeetingOpen: (newMeetingOpen) => set({ newMeetingOpen }),
   autoStart: null,
   setAutoStart: (autoStart) => set({ autoStart }),
   setActiveMeeting: (activeMeeting) => set({ activeMeeting }),

@@ -16,8 +16,9 @@ import { HumanNotes } from './notes';
 import { ResumeMeeting } from './resume';
 import { useMeetingTarget } from './meeting-location';
 import { ActionsPanel, AnalysisPanel, AuthHint, ImportantPanel, QuestionsPanel, failureText } from './outcomes';
-import { MakeMinutesButton, MinutesPanel } from './minutes';
+import { hasMinutesContent, MakeMinutesButton, MinutesPanel } from './minutes';
 import { CandidatePanel, ReplayPanel } from './media';
+import { LlmNotice } from './providers';
 import styles from './workspace.module.css';
 
 export function MeetingPage({ meetingId, utteranceId }: { meetingId: string; utteranceId?: string }) {
@@ -51,7 +52,7 @@ function MeetingWorkspace({ meeting }: { meeting: RecordData }) {
     {meeting.state === 'draft' && <ResumeMeeting key={meetingId} meeting={meeting} />}
     <div className={styles.meeting}><div className={styles.record}><TabSet label="Meeting panels" value={panel} onValueChange={setPanel} tabs={[
     { label: 'Transcript', content: <><Transcript meetingId={meetingId} recording={recording} />{!recording && <CandidatePanel meetingId={meetingId} />}</> },
-    { label: 'Summary & actions', content: <><AnalysisPanel meetingId={meetingId} /><ActionsPanel meetingId={meetingId} /><AnalysisPanel meetingId={meetingId} task="topics" /><QuestionsPanel meetingId={meetingId} /><ImportantPanel meetingId={meetingId} /></> },
+    { label: 'Summary & actions', content: <><LlmNotice>Summaries, actions, topics and suggestions need an AI model.</LlmNotice><AnalysisPanel meetingId={meetingId} /><ActionsPanel meetingId={meetingId} /><AnalysisPanel meetingId={meetingId} task="topics" /><QuestionsPanel meetingId={meetingId} /><ImportantPanel meetingId={meetingId} /></> },
     { label: 'Minutes', content: <><MinutesPanel meeting={meeting} /><FinalizationPanel meetingId={meetingId} /></> },
   ]} /></div>
       <aside className={styles.margin} aria-label="Meeting tools">
@@ -112,6 +113,7 @@ const CAPTURE_ALERTS: Record<string, string> = {
   'native.dsp.mode': 'The speech detection model did not load, so quiet speech may be missed.',
   'native.dsp.warning': 'Audio processing ran into a problem.',
   'native.engine.interrupted': 'The engine stopped, so capture stopped.',
+  'native.media.cap': 'Audio is no longer being saved.',
 };
 
 interface CaptureAlertState {
@@ -123,6 +125,8 @@ interface CaptureAlertState {
   sourceIndex?: number;
   sourceKind: string;
   details: RecordData;
+  /** When the alert arrived (ms since epoch). */
+  at: number;
 }
 
 function resolveSource(alert: CaptureAlertState, sources: RecordData[]): { source?: RecordData; label: string } {
@@ -159,6 +163,10 @@ function captureAlertText(alert: CaptureAlertState, sourceLabel: string): string
   }
   if (alert.type === 'native.capture.source_lost') return `${sourceLabel} stopped. Reconnect the device, then restart capture.`;
   if (alert.type === 'native.dsp.warning') return `Echo cancellation turned off for ${lower}.`;
+  if (alert.type === 'native.media.cap') {
+    const since = new Date(alert.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `Kept audio reached its storage limit, so audio is no longer saved since ${since}. The transcript continues. Delete old recordings, or raise the limit in Settings > App > Advanced.`;
+  }
   return CAPTURE_ALERTS[alert.type] ?? 'Capture needs attention.';
 }
 
@@ -193,6 +201,7 @@ export function CaptureAlert({ meeting }: { meeting: RecordData }) {
         sourceIndex,
         sourceKind: text(data.source_kind),
         details,
+        at: typeof payload.occurred_at_ms === 'number' ? payload.occurred_at_ms : Date.now(),
       });
     }).then((unlisten) => { if (disposed) unlisten(); else cleanup = unlisten; });
     return () => { disposed = true; cleanup?.(); };
@@ -203,7 +212,9 @@ export function CaptureAlert({ meeting }: { meeting: RecordData }) {
   const source = resolved.source ?? sourceList[0];
   if (!alert && !(live && meeting.health === 'degraded')) return null;
   const interrupted = alert?.type === 'native.engine.interrupted';
-  return <Notice danger>{alert ? captureAlertText(alert, resolved.label) : 'Some audio was not transcribed.'}{alert && Object.keys(alert.details).length > 0 && <Details title="Technical details" value={alert.details} />}<Toolbar>{live && source && !interrupted && <CommandButton operation="meetings.source_retry" payload={{ source_id: id(source) }} onSuccess={() => setAlert(null)}>Restart capture</CommandButton>}{interrupted && <button type="button" onClick={() => { setAlert(null); void client.invalidateQueries({ queryKey: ['engine'] }); }}>Reopen meeting</button>}{alert && <button type="button" onClick={() => setAlert(null)}>Dismiss</button>}</Toolbar></Notice>;
+  // Restarting capture cannot free storage, so the storage limit offers only Dismiss.
+  const capped = alert?.type === 'native.media.cap';
+  return <Notice danger={!capped}>{alert ? captureAlertText(alert, resolved.label) : 'Some audio was not transcribed.'}{alert && Object.keys(alert.details).length > 0 && <Details title="Technical details" value={alert.details} />}<Toolbar>{live && source && !interrupted && !capped && <CommandButton operation="meetings.source_retry" payload={{ source_id: id(source) }} onSuccess={() => setAlert(null)}>Restart capture</CommandButton>}{interrupted && <button type="button" onClick={() => { setAlert(null); void client.invalidateQueries({ queryKey: ['engine'] }); }}>Reopen meeting</button>}{alert && <button type="button" onClick={() => setAlert(null)}>Dismiss</button>}</Toolbar></Notice>;
 }
 
 type MeetingDialog = 'export' | 'edit' | 'language' | 'speakers' | 'delete' | null;
@@ -239,7 +250,7 @@ function useHasSummary(meetingId: string, enabled: boolean) {
 function CopyRecap({ meeting }: { meeting: RecordData }) {
   const meetingId = id(meeting);
   const minutes = useResource('minutes.get', { meeting_id: meetingId });
-  const hasMinutes = Boolean(id(object(minutes.data?.item)));
+  const hasMinutes = hasMinutesContent(object(minutes.data?.item));
   const hasSummary = useHasSummary(meetingId, !hasMinutes);
   const copy = useMutation({
     mutationFn: async () => {
@@ -297,30 +308,33 @@ function useFinalizationOverview(meeting: RecordData) {
   const minutesQuery = useResource('minutes.get', { meeting_id: meetingId }, enabled);
   const jobs = items(jobsQuery.data);
   const tasks = items(tasksQuery.data);
-  const hasMinutes = Boolean(id(object(minutesQuery.data?.item)));
+  const approvedMinutes = object(minutesQuery.data?.item);
+  const hasMinutes = Boolean(id(approvedMinutes));
+  // Minutes written without an AI model and without notes have only empty sections.
+  const minutesReady = hasMinutesContent(approvedMinutes);
   const runningJob = jobs.find((job) => job.status === 'running') ?? jobs.find((job) => job.status === 'queued');
   const failedJob = jobs.find((job) => job.status === 'failed' || job.status === 'cancelled');
   const softFailed = !failedJob ? jobs.find((job) => stageReasons(job, stageOf(job), tasks, hasMinutes).size > 0) : undefined;
-  return { minutesQuery, tasks, hasMinutes, runningJob, failedJob, softFailed };
+  return { minutesQuery, tasks, hasMinutes, minutesReady, runningJob, failedJob, softFailed };
 }
 
 /** One status line under the title after Stop: real stage from job data, View processing, and recovery action on failure. */
 export function ProcessingStatus({ meeting }: { meeting: RecordData }) {
   const state = text(meeting.state, 'draft');
   const setPanel = useInterface((s) => s.setPanel);
-  const { runningJob, failedJob, softFailed, hasMinutes, minutesQuery, tasks } = useFinalizationOverview(meeting);
+  const { runningJob, failedJob, softFailed, hasMinutes, minutesReady, minutesQuery, tasks } = useFinalizationOverview(meeting);
   const panel = useInterface((s) => s.panel);
   const meetingId = id(meeting);
   const dirty = useSyncExternalStore(subscribeDraftState, () => hasPendingDrafts(`notes:${meetingId}`));
-  const hasSummary = useHasSummary(meetingId, state === 'complete' && !hasMinutes);
+  const hasSummary = useHasSummary(meetingId, state === 'complete' && !minutesReady);
   // AI failures come from the jobs themselves (softFailed), which a successful retry clears;
   // meeting health stays "degraded" after that, and also marks capture gaps, not AI results.
   if (!runningJob && !failedJob && !softFailed && state !== 'processing') {
     if (state !== 'complete' || panel !== 'Summary & actions' || !minutesQuery.isSuccess) return null;
     return <div className={styles.status} role="status">
-      <span>{hasMinutes ? 'Minutes ready' : hasSummary ? 'Summary ready' : 'Transcript ready'}</span>
+      <span>{minutesReady ? 'Minutes ready' : hasSummary ? 'Summary ready' : 'Transcript ready'}</span>
       {dirty && <Badge tone="warning">Notes unsaved</Badge>}
-      {hasMinutes
+      {minutesReady
         ? <button type="button" onClick={() => setPanel('Minutes')}>View minutes</button>
         : hasSummary && <MakeMinutesButton meeting={meeting} />}
     </div>;

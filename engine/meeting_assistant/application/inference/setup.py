@@ -133,12 +133,32 @@ def current_choice(w: Workspace, tasks: tuple[str, ...]) -> dict[str, Any] | Non
     return None
 
 
+def ollama_chat_models(rows: list[dict[str, Any]]) -> list[str]:
+    """Ollama /api/tags names that can chat, largest first; embedding-only models can't summarize."""
+    models: list[tuple[int, str]] = []
+    for row in rows:
+        if not isinstance(row, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
+            continue
+        name = row.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        details: dict[str, Any] = row["details"] if isinstance(row.get("details"), dict) else {}
+        families: list[Any] = [details.get("family"), *(details.get("families") or [])]
+        if "embed" in name.lower() or any(
+            isinstance(family, str) and "bert" in family for family in families
+        ):
+            continue
+        size = row.get("size")
+        models.append((size if isinstance(size, int) else 0, name))
+    return [name for _, name in sorted(models, key=lambda model: -model[0])]
+
+
 async def setup_status(w: Workspace, service: InferenceService) -> dict[str, Any]:
     ollama: dict[str, Any] = {"available": False, "models": []}
     try:
         response = await service.registry.client.get(OLLAMA + "/api/tags", timeout=1.0)
         response.raise_for_status()
-        ollama = {"available": True, "models": [m["name"] for m in response.json()["models"]]}
+        ollama = {"available": True, "models": ollama_chat_models(response.json()["models"])}
     except Exception:  # noqa: BLE001 - an absent or odd Ollama only means "not available"
         pass
     asr = current_choice(w, ("asr",))
@@ -337,15 +357,17 @@ async def setup_models(
             "unavailable", "Couldn't reach the AI provider to list its models."
         ) from exc
     rows: list[dict[str, Any]] = body.get("models" if adapter == "ollama" else "data") or []
+    if adapter == "ollama":
+        return {"items": [{"id": name} for name in ollama_chat_models(rows)]}
     items: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
             continue
-        model_id = row.get("name" if adapter == "ollama" else "id")
+        model_id = row.get("id")
         if not isinstance(model_id, str) or not model_id:
             continue
         item: dict[str, Any] = {"id": model_id}
-        if isinstance(row.get("name"), str) and adapter != "ollama":
+        if isinstance(row.get("name"), str):
             item["name"] = row["name"]
         if isinstance(row.get("context_length"), int):
             item["context_length"] = row["context_length"]

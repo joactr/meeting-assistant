@@ -4,6 +4,20 @@ All notable changes to Meeting Assistant are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- **Get started** says what the app does, describes each transcription model (languages, speed, CPU or GPU), offers to keep meeting audio and to add speaker labels, and ends with **Start your first meeting**. The download review opens in place instead of in a second dialog, and explains why installing needs more free space than the download.
+- Every **Set up transcription** button opens Get started instead of Settings.
+- Without a transcription model, **New meeting** offers only **Create without recording** and the meeting page disables **Start meeting**; the error now reads "Transcription isn't set up" instead of mentioning ASR profiles.
+- Without an AI model, **Summary & actions** shows one notice with **Set up AI…** instead of a setup button on every panel.
+- With Ollama, summaries default to the largest pulled chat model; embedding-only models (such as `nomic-embed-text`) are no longer offered. **Set up AI…** lists Ollama's models in a dropdown.
+- Settings and the capture readiness strip show model names ("Parakeet v3") instead of catalog ids.
+
+### Fixed
+- **Minutes ready** no longer appears for meetings whose minutes are empty (made without an AI model or notes).
+- When kept audio reaches its storage limit during a recording, the meeting says so and from what time audio is no longer saved; the transcript continues. Previously audio stopped being saved without a warning.
+
 ## [1.0.0]
 
 ### Fixed
