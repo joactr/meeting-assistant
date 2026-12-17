@@ -61,6 +61,20 @@ def http_message(code: str, status: int) -> str:
     return f"The AI provider rejected the request (HTTP {status})."
 
 
+def without_string_lengths(schema: Any) -> Any:
+    """Ollama compiles `format` into a grammar; a maxLength of 20000 makes that grammar fail
+    ("failed to load model vocabulary") or crash the runner. Lengths are still validated."""
+    if isinstance(schema, dict):
+        return {
+            key: without_string_lengths(value)
+            for key, value in cast(dict[str, Any], schema).items()
+            if key not in ("minLength", "maxLength")
+        }
+    if isinstance(schema, list):
+        return [without_string_lengths(value) for value in cast(list[Any], schema)]
+    return schema
+
+
 def http_error(response: httpx.Response) -> ProviderError:
     status = response.status_code
     code = {
@@ -402,10 +416,16 @@ class NativeLLM:
                     ),
                 },
                 "keep_alive": options.get("keep_alive", "5m"),
+                # Thinking models (qwen3, deepseek-r1) reason by default and that counts against
+                # num_predict: qwen3 spent the whole summary budget thinking and returned no JSON.
+                # Models without reasoning accept think=false.
+                "think": options.get("think", False),
             }
             if schema:
                 body["format"] = (
-                    schema if self.capabilities.structured_output.strict_schema else "json"
+                    without_string_lengths(schema)
+                    if self.capabilities.structured_output.strict_schema
+                    else "json"
                 )
             path = "/api/chat"
         else:

@@ -106,6 +106,143 @@ async def test_output_language_is_instructed_and_follows_the_meeting() -> None:
     assert "language most of the evidence is written in" in seen[-1].system_text
 
 
+@pytest.mark.parametrize("count", [60, 400])
+async def test_long_meeting_is_read_in_chunks_and_list_results_merge(count: int) -> None:
+    # Sentences of ~200 bytes: 60 need several 8192-token requests; 400 exceed the request cap,
+    # so the result is written from the start of the meeting and says how far it got.
+    evidence = [
+        utterance(f"u{i:03d}", f"Point number {i}: " + "detail " * 25, i * 1000, i * 1000 + 900)
+        for i in range(count)
+    ]
+    seen: list[Any] = []
+    svc = InferenceService(ProviderRegistry(), lambda _: None, lambda *_: True)
+    llm = SimpleNamespace(
+        capabilities=SimpleNamespace(
+            structured_output=SimpleNamespace(strict_schema=True), fingerprint="f"
+        ),
+        connection=SimpleNamespace(id="fixture"),
+    )
+    svc.registry.resolve = lambda *_: llm  # type: ignore[method-assign]
+
+    async def collect(_llm: Any, request: Any, _cancelled: Any) -> tuple[Any, dict[str, Any]]:
+        seen.append(request)
+        chunk = json.loads(request.messages[0]["content"])["evidence"]
+
+        def cite(item: dict[str, Any]) -> dict[str, Any]:
+            return {
+                **ref(item["source_id"], item["text"][:15]),
+                "start_ms": item["start_ms"],
+                "end_ms": item["end_ms"],
+            }
+
+        # Each chunk yields its own action plus one repeated in every chunk.
+        return {
+            "candidates": [
+                {
+                    "description": f"Follow up on {chunk[0]['source_id']}",
+                    "assignee": None,
+                    "deadline_text": None,
+                    "due_date": None,
+                    "priority": "normal",
+                    "source_refs": [cite(chunk[0])],
+                },
+                {
+                    "description": "Send the  weekly REPORT",
+                    "assignee": None,
+                    "deadline_text": None,
+                    "due_date": None,
+                    "priority": "normal",
+                    "source_refs": [cite(chunk[-1])],
+                },
+            ]
+        }, {}
+
+    svc._collect = collect  # type: ignore[method-assign]
+    policy = {**POLICY, "profile": {**POLICY["profile"], "context_tokens": 8192}}
+    out = await svc.generate("actions", evidence, policy, language="en", context={})
+    chunks = [json.loads(r.messages[0]["content"])["evidence"] for r in seen]
+    assert len(chunks) > 1
+    read = [item["source_id"] for chunk in chunks for item in chunk]
+    assert read == [item["source_id"] for item in evidence][: len(read)]
+    assert out["coverage"]["complete"] is (len(read) == count)
+    assert out["coverage"]["complete"] is (count == 60)
+    assert out["coverage"]["sources"] == len(read)
+    assert out["coverage"]["end_ms"] == evidence[len(read) - 1]["end_ms"]
+    descriptions = [c["description"] for c in out["result"]["candidates"]]
+    assert descriptions.count("Send the  weekly REPORT") == 1
+    assert len(descriptions) == len(chunks) + 1
+
+
+async def test_minutes_section_with_only_invalid_citations_keeps_its_outline_slot_empty() -> None:
+    evidence = [utterance("u1", "We ship on Friday.", 0, 1000, "en")]
+    minutes_section = {"id": "summary", "note_ids": [], **section("u1", "Shipping Friday.")}
+    uncited = {
+        "id": "decisions",
+        "note_ids": [],
+        **section("invented", "A decision nobody said."),
+    }
+    svc = service({"sections": [minutes_section, uncited], "warnings": [], "conflicts": []}, [])
+    outline = [
+        {"id": "summary", "heading": "Summary", "body": ""},
+        {"id": "decisions", "heading": "Decisions", "body": ""},
+        {"id": "actions", "heading": "Actions", "body": ""},
+    ]
+    out = await svc.generate(
+        "minutes", evidence, POLICY, language="en", context={"outline": outline}
+    )
+    sections = out["result"]["sections"]
+    assert [s["id"] for s in sections] == ["summary", "decisions", "actions"]
+    assert sections[0]["body"] == "Shipping Friday."
+    # The unsupported text is gone, not kept; missing slots stay empty, never invented.
+    assert [s["body"] for s in sections[1:]] == ["", ""]
+    assert all(not s["source_refs"] for s in sections[1:])
+
+
+async def test_partial_sections_too_large_to_combine_are_kept_in_order() -> None:
+    evidence = [
+        utterance(f"u{i:03d}", f"Point number {i}: " + "detail " * 25, i * 1000, i * 1000 + 900)
+        for i in range(60)
+    ]
+    svc = InferenceService(ProviderRegistry(), lambda _: None, lambda *_: True)
+    llm = SimpleNamespace(
+        capabilities=SimpleNamespace(
+            structured_output=SimpleNamespace(strict_schema=True), fingerprint="f"
+        ),
+        connection=SimpleNamespace(id="fixture"),
+    )
+    svc.registry.resolve = lambda *_: llm  # type: ignore[method-assign]
+
+    async def collect(_llm: Any, request: Any, _cancelled: Any) -> tuple[Any, dict[str, Any]]:
+        first = json.loads(request.messages[0]["content"])["evidence"][0]
+        cited = {
+            **ref(first["source_id"]),
+            "start_ms": first["start_ms"],
+            "end_ms": first["end_ms"],
+        }
+        # Longer than any combine request can hold.
+        body = f"From {first['source_id']}. " + "x" * 8000
+        sections = [{**section(first["source_id"], body), "source_refs": [cited]}]
+        return {"sections": sections, "citations": []}, {}
+
+    svc._collect = collect  # type: ignore[method-assign]
+    policy = {**POLICY, "profile": {**POLICY["profile"], "context_tokens": 8192}}
+    out = await svc.generate("summary", evidence, policy, language="en", context={})
+    bodies = [s["body"] for s in out["result"]["sections"]]
+    assert len(bodies) == out["coverage"]["requests"] > 1
+    assert bodies[0].startswith("From u000.")
+    assert out["coverage"]["complete"] is True
+
+
+async def test_minutes_with_ids_outside_the_outline_are_still_rejected() -> None:
+    evidence = [utterance("u1", "We ship on Friday.", 0, 1000, "en")]
+    stray = {"id": "extra", "note_ids": [], **section("u1", "Shipping Friday.")}
+    svc = service({"sections": [stray], "warnings": [], "conflicts": []}, [])
+    outline = [{"id": "summary", "heading": "Summary", "body": ""}]
+    with pytest.raises(ProviderError) as caught:
+        await svc.generate("minutes", evidence, POLICY, language="en", context={"outline": outline})
+    assert "outline" in caught.value.message
+
+
 def test_meeting_language_resolves_when_output_is_auto() -> None:
     assert output_language({"config_snapshot": {"output_language": "auto"}}) == "auto"
     assert (

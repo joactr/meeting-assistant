@@ -312,9 +312,10 @@ export function ProcessingStatus({ meeting }: { meeting: RecordData }) {
   const panel = useInterface((s) => s.panel);
   const meetingId = id(meeting);
   const dirty = useSyncExternalStore(subscribeDraftState, () => hasPendingDrafts(`notes:${meetingId}`));
-  const degraded = state === 'complete' && meeting.health === 'degraded';
   const hasSummary = useHasSummary(meetingId, state === 'complete' && !hasMinutes);
-  if (!runningJob && !failedJob && !softFailed && !degraded && state !== 'processing') {
+  // AI failures come from the jobs themselves (softFailed), which a successful retry clears;
+  // meeting health stays "degraded" after that, and also marks capture gaps, not AI results.
+  if (!runningJob && !failedJob && !softFailed && state !== 'processing') {
     if (state !== 'complete' || panel !== 'Summary & actions' || !minutesQuery.isSuccess) return null;
     return <div className={styles.status} role="status">
       <span>{hasMinutes ? 'Minutes ready' : hasSummary ? 'Summary ready' : 'Transcript ready'}</span>
@@ -334,10 +335,8 @@ export function ProcessingStatus({ meeting }: { meeting: RecordData }) {
     ? (STAGES[activeStage] ?? `Running ${activeStage.replaceAll('_', ' ')}`)
     : failure
       ? `${failedLabel} ${failedJob?.status === 'cancelled' ? 'cancelled' : 'failed'}`
-      : degraded
-        ? 'Some AI results failed'
-        : 'Processing';
-  const isFailure = !runningJob && (Boolean(failure) || degraded);
+      : 'Processing';
+  const isFailure = !runningJob && Boolean(failure);
 
   return <div className={styles.status} role="status" data-testid="processing-status">
     <span className={`${styles.statusWord} ${isFailure ? styles.attention : ''}`}>{word}</span>

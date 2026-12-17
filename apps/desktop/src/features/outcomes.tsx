@@ -71,6 +71,14 @@ export function Citation({ source, number: citationNumber }: { source: RecordDat
 const GROUP_LABELS: Record<string, string> = { cues: 'Suggestions', follow_ups: 'Follow-ups' };
 const SOURCE_LABELS: Record<string, string> = { human_note: 'Your note', 'Human note': 'Your note' };
 
+/** A result written from part of the meeting (model context or request limits) says which part. */
+export function coverageText(coverage: RecordData): string {
+  const { start_ms: start, end_ms: end, total_end_ms: total } = coverage;
+  return typeof start === 'number' && typeof end === 'number' && typeof total === 'number'
+    ? `Covers ${clock(start)} to ${clock(end)} of ${clock(total)}`
+    : `Covers ${Number(coverage.sources)} of ${Number(coverage.total_sources)} sources`;
+}
+
 export function CitedResult({ result }: { result: RecordData }) {
   const target = useMeetingTarget('minutes');
   const data = object(result.result ?? result.content ?? result.payload ?? result);
@@ -78,11 +86,18 @@ export function CitedResult({ result }: { result: RecordData }) {
   const groups = ['cues', 'questions', 'topics', 'decisions', 'risks', 'milestones', 'deliverables', 'follow_ups', 'candidates', 'actions'].filter((key) => array(data[key]).length > 0);
   const body = text(data.answer ?? data.summary ?? data.text ?? data.body ?? data.markdown);
   const warnings = Array.isArray(data.warnings) ? data.warnings : [];
-  const meta = result.state === 'superseded' || Boolean(result.stale) || Boolean(result.updated_at);
+  // Analysis results carry coverage directly; minutes inside their generation record.
+  const coverage = object(result.coverage ?? object(result.generation).coverage);
+  const partial = coverage.complete === false;
+  // Summary citations usually repeat the sections' own; show only the ones not already listed.
+  const cited = new Set(sections.flatMap((section) => array(section.source_refs ?? section.citations).map((ref) => text(ref.source_id))));
+  const citations = array(data.citations).filter((ref) => !cited.has(text(ref.source_id)));
+  const meta = result.state === 'superseded' || Boolean(result.stale) || Boolean(result.updated_at) || partial;
   return <div className={styles.result}>
     {meta && <div className={styles.resultMeta}>
       {result.state === 'superseded' && <Badge>Older version</Badge>}
       {Boolean(result.stale) && <Badge tone="warning">Out of date</Badge>}
+      {partial && <Badge tone="warning">{coverageText(coverage)}</Badge>}
       {Boolean(result.updated_at) && <span>Generated {date(result.updated_at)}</span>}
     </div>}
     {sections.map((section, index) => {
@@ -111,7 +126,7 @@ export function CitedResult({ result }: { result: RecordData }) {
         </div>
       </article>)}
     </section>)}
-    {array(data.citations).length > 0 && <Toolbar>{array(data.citations).map((source, index) => <Citation key={id(source) || index} source={source} number={index + 1} />)}</Toolbar>}
+    {citations.length > 0 && <Toolbar>{citations.map((source, index) => <Citation key={id(source) || index} source={source} number={index + 1} />)}</Toolbar>}
     {warnings.length > 0 && <details className={styles.disclosure}><summary>Caveats ({warnings.length})</summary><ul>{warnings.map((warning, index) => <li key={index}>{typeof warning === 'string' ? warning : JSON.stringify(warning)}</li>)}</ul></details>}
     {!sections.length && !body && !groups.length && (Array.isArray(data.sections) ? <Empty title="Nothing in this version" /> : <Details title="Details" value={data} />)}
   </div>;

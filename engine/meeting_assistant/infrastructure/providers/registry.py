@@ -191,12 +191,15 @@ def resolve_capabilities(connection: Connection, profile: ModelProfile) -> Capab
         "gemini",
         "ollama",
     }:
+        # Ollama constrains decoding to any JSON schema passed as `format`, whatever the model.
+        # With only "json", small local models echoed the request envelope back instead.
+        strict = bool(options.get("strict_schema", adapter == "ollama"))
         values.update(
             streaming={"native": True, "interim": True, "revisions": False},
             structured_output={
-                "strict_schema": bool(options.get("strict_schema", False)),
+                "strict_schema": strict,
                 "json_mode": bool(options.get("json_mode", False)),
-                "prompt_only": not bool(options.get("strict_schema", False)),
+                "prompt_only": not strict,
             },
         )
     if adapter == "faster-whisper":

@@ -507,6 +507,58 @@ def test_diarization_replaces_assignments_only_within_analyzed_window(tmp_path: 
         w.close()
 
 
+def test_same_speaker_across_window_boundary_stays_one_assignment(tmp_path: Path) -> None:
+    # Real Pyannote windows start their first frame ~31 ms after the coverage start, leaving a
+    # gap after the truncated previous assignment; the UI then labelled one voice "Multiple".
+    w = Workspace(tmp_path / "workspace" / "workspace.sqlite3")
+    try:
+        meeting = w.dispatch("meetings.create", {"title": "Window gap", "source": "system"})["item"]
+        source = w.put(
+            "capture_sources",
+            new_id(),
+            {
+                "meeting_id": meeting["id"],
+                "source_kind": "system",
+                "device_key": "sys",
+                "state": "stopped",
+            },
+        )
+        utt = w.dispatch(
+            "transcript.ingest",
+            {
+                "meeting_id": meeting["id"],
+                "source_id": source["id"],
+                "provider_stream_id": "s1",
+                "provider_result_id": "u1",
+                "start_ms": 13000,
+                "end_ms": 19000,
+                "text": "one voice across two rolling windows",
+                "language": "en",
+                "is_final": True,
+            },
+        )["item"]
+        voice = {"spk": [1.0, 0.0, 0.0]}
+        for start, turn_start, turn_end in ((5457, 13300, 17000), (14457, 14488, 18900)):
+            w.speaker_evidence.apply(
+                meeting["id"],
+                "system",
+                {
+                    "coverage": {"start_ms": start, "end_ms": start + 12000},
+                    "model_fingerprint": "pyannote-v1",
+                    "session_id": f"sess-{start}",
+                    "speaker_embeddings": voice,
+                    "exclusive_turns": [
+                        {"local_speaker_id": "spk", "start_ms": turn_start, "end_ms": turn_end}
+                    ],
+                    "turns": [],
+                },
+            )
+        assignments = w.list("speaker_assignments", {"utterance_id": utt["id"]})
+        assert [(a["start_ms"], a["end_ms"]) for a in assignments] == [(13300, 18900)]
+    finally:
+        w.close()
+
+
 async def test_retranscribe_retry_recreates_deleted_candidate_run(tmp_path: Path) -> None:
     w = Workspace(tmp_path / "workspace" / "workspace.sqlite3")
     try:
@@ -574,6 +626,34 @@ async def test_retranscribe_retry_recreates_deleted_candidate_run(tmp_path: Path
         assert recreated["state"] == "candidate"
         assert recreated["meeting_id"] == meeting["id"]
         assert recreated["media_ids"] == [media["id"]]
+    finally:
+        w.close()
+
+
+def test_retry_reruns_stage_whose_ai_tasks_failed(tmp_path: Path) -> None:
+    # final_analysis records failed AI tasks in stage_output yet the job itself succeeds;
+    # the Retry the UI offers for it must requeue the stage, not silently do nothing.
+    w = Workspace(tmp_path / "workspace" / "workspace.sqlite3")
+    try:
+        meeting = w.dispatch("meetings.create", {"title": "Soft fail", "source": "system"})["item"]
+        jobs = {}
+        for stage, output in (
+            ("final_analysis", {"failed": {"summary": {"code": "rate_limited"}}}),
+            ("index", None),
+        ):
+            job = w.queue_job("finalize", {"stage": stage}, meeting_id=meeting["id"])
+            jobs[stage] = w.put(
+                "jobs",
+                job["id"],
+                {"status": "succeeded", **({"stage_output": output} if output else {})},
+                expected_revision=job["revision"],
+            )
+
+        retried = w.dispatch("meetings.retry", {"meeting_id": meeting["id"]})["items"]
+
+        assert [job["id"] for job in retried] == [jobs["final_analysis"]["id"]]
+        assert w.require_item("jobs", jobs["final_analysis"]["id"])["status"] == "queued"
+        assert w.require_item("jobs", jobs["index"]["id"])["status"] == "succeeded"
     finally:
         w.close()
 

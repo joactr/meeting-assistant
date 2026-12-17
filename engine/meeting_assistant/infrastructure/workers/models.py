@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..paths import long_path
 from ..providers.contracts import Connection, ModelProfile, ProviderError
 from ..providers.registry import resolve_capabilities
 from .client import WorkerClient
@@ -226,16 +227,19 @@ class ModelRuntime:
                 def tree() -> dict[str, list[int]]:
                     # scandir carries size/mtime on Windows: no per-file open or stat call.
                     found: dict[str, list[int]] = {}
-                    pending = [runtime_dir]
+                    pending = [Path()]
                     while pending:
-                        with os.scandir(pending.pop()) as entries:
+                        folder = pending.pop()
+                        with os.scandir(long_path(runtime_dir / folder)) as entries:
                             for entry in entries:
                                 if entry.is_dir(follow_symlinks=False):
-                                    pending.append(Path(entry.path))
+                                    pending.append(folder / entry.name)
                                 else:
                                     info = entry.stat(follow_symlinks=False)
-                                    relative = Path(entry.path).relative_to(runtime_dir)
-                                    found[relative.as_posix()] = [info.st_size, info.st_mtime_ns]
+                                    found[(folder / entry.name).as_posix()] = [
+                                        info.st_size,
+                                        info.st_mtime_ns,
+                                    ]
                     return found
 
                 def verify() -> None:
@@ -258,7 +262,7 @@ class ModelRuntime:
                                 "permission", "Installed runtime file grant is invalid"
                             )
                         try:
-                            with (runtime_dir / relative).open("rb") as source:
+                            with long_path(runtime_dir / relative).open("rb") as source:
                                 size = os.fstat(source.fileno()).st_size
                                 digest = hashlib.file_digest(source, "sha256").hexdigest()
                         except OSError:

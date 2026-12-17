@@ -209,8 +209,11 @@ async def execute_analysis(w: Workspace, job: dict[str, Any]) -> None:
     )
     evidence: list[dict[str, Any]] = []
     for utterance in utterances:
-        assignments = w.list("speaker_assignments", {"utterance_id": utterance["id"]})
-        effective = speakers.get(assignments[0]["speaker_id"]) if len(assignments) == 1 else None
+        speaker_ids = {
+            a["speaker_id"]
+            for a in w.list("speaker_assignments", {"utterance_id": utterance["id"]})
+        }
+        effective = speakers.get(next(iter(speaker_ids))) if len(speaker_ids) == 1 else None
         evidence.append(
             {
                 "id": utterance["id"],
@@ -311,6 +314,8 @@ async def execute_analysis(w: Workspace, job: dict[str, Any]) -> None:
                     "state": "candidate",
                     "language": output_language(meeting),
                     "content_hash": fingerprint(result),
+                    # What the result was written from, so a partial one says so.
+                    "coverage": output.get("coverage"),
                 },
             )
             latest_meeting = w.require_item("meetings", meeting["id"])

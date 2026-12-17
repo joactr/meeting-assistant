@@ -25,10 +25,11 @@ export function Transcript({ meetingId, recording }: { meetingId: string; record
   const [findActive, setFindActive] = useState(false);
   const rows: RecordData[] = query.data?.pages.flatMap((page) => items(page)).map((row) => {
     const assignments = array(row.speaker_assignments);
+    const speakerIds = new Set(assignments.map((assignment) => assignment.speaker_id));
     const speaker = items(speakers.data).find((person) => id(person) === assignments[0]?.speaker_id);
     const source = items(sources.data).find((entry) => id(entry) === row.source_id);
     const retained = items(media.data).find((entry) => entry.source_id === row.source_id && number(entry.start_ms) <= number(row.start_ms) && number(entry.start_ms) + number(entry.duration_ms) > number(row.start_ms) && entry.state === 'committed');
-    return { ...row, speaker_id: speaker?.id ?? null, speaker_revision: speaker?.revision ?? null, speaker_name: assignments.length > 1 ? 'Multiple speakers' : speaker?.display_name ?? (source?.source_kind === 'mic' ? 'Me' : source?.source_kind === 'system' ? 'System' : 'Unknown speaker'), media_id: retained?.id ?? null, media_available: !!retained, manual_lock: !!row.manual_text_lock, timing_estimated: row.timing_provenance === 'user_estimated' };
+    return { ...row, speaker_id: speaker?.id ?? null, speaker_revision: speaker?.revision ?? null, speaker_name: speakerIds.size > 1 ? 'Multiple speakers' : speaker?.display_name ?? (source?.source_kind === 'mic' ? 'Me' : source?.source_kind === 'system' ? 'System' : 'Unknown speaker'), media_id: retained?.id ?? null, media_available: !!retained, manual_lock: !!row.manual_text_lock, timing_estimated: row.timing_provenance === 'user_estimated' };
   }) ?? [];
   const nextPageFailed = query.isFetchNextPageError;
   useEffect(() => {

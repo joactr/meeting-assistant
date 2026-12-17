@@ -242,9 +242,8 @@ export function MeetingStatus({ meeting }: { meeting: RecordData }) {
   const elapsed = state === 'recording' && meeting.started_at ? now - number(meeting.started_at) : number(meeting.elapsed_ms);
   const sources = useResource('entity.list', { collection: 'capture_sources', filters: { meeting_id: id(meeting) } }, live);
   const media = useMeetingMedia(id(meeting), state === 'interrupted');
-  const degraded = state === 'complete' && meeting.health === 'degraded';
-  // Post-stop processing and degraded-complete states are rendered by MeetingCompletion's closing status bar.
-  if (state === 'processing' || degraded) return null;
+  // Post-stop processing is rendered by MeetingCompletion's closing status bar.
+  if (state === 'processing') return null;
   const word = STATUS[state];
   const tone = state === 'recording' ? styles.live : state === 'attention_required' || state === 'interrupted' ? styles.attention : '';
   const audioKept = items(media.data).some((row) => row.state === 'committed');

@@ -377,6 +377,17 @@ async def test_minutes_use_fixed_outline_without_template(workspace):
     assert seen["outline_guidance"] == MINUTES_OUTLINE
     assert "template" not in seen
     assert [e["source_id"] for e in seen["evidence"]] == [line["id"] for line in lines]
+    # Only what the model uses: whole rows left no room for a line in an 8192-token context.
+    assert {key for e in seen["evidence"] for key in e} <= {
+        "id",
+        "source_id",
+        "type",
+        "text",
+        "start_ms",
+        "end_ms",
+        "revision",
+        "detected_language",
+    }
 
 
 def test_notes_cas_conflict_does_not_overwrite(workspace):
@@ -415,6 +426,12 @@ def test_minutes_rejects_unknown_citations_and_false_provenance():
             {},
             {"n"},
         )
+    # A section the meeting had nothing for is empty and needs no citation.
+    validate_sections(
+        [{"id": "s", "text": " ", "source": "Transcript", "citations": [], "note_ids": []}],
+        {},
+        set(),
+    )
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 # ~0.5 against its running mean; different voices stayed under ~0.2. Settings → Speakers
 # overrides it.
 MATCH_THRESHOLD = 0.45
+# Rolling windows truncate the previous assignment at the window start, while the model's first
+# frame lands a few tens of ms later; same-speaker pieces this close are one turn.
+MERGE_GAP_MS = 200
 
 
 def cosine(left: list[float], right: list[float]) -> float:
@@ -354,7 +357,7 @@ class SpeakerEvidence:
                         and merged[-1]["speaker_id"] == item["speaker_id"]
                         and merged[-1]["overlap"] == item["overlap"]
                         and merged[-1]["origin"] == item["origin"]
-                        and merged[-1]["end_ms"] >= item["start_ms"]
+                        and merged[-1]["end_ms"] + MERGE_GAP_MS >= item["start_ms"]
                     ):
                         prev = merged[-1]
                         w.delete(

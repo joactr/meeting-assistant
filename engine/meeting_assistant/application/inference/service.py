@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
@@ -81,6 +82,156 @@ DEFAULTS = {
     "digest": (300, 8192),
     "ask": (120, 4096),
 }
+
+# Tasks over a whole meeting (or set of meetings) read everything in context-sized chunks.
+# Ask keeps its most relevant excerpts and cues the latest moments, so they use one request.
+CHUNKED_TASKS = {
+    "summary",
+    "actions",
+    "topics",
+    "artifacts",
+    "memory",
+    "minutes",
+    "digest",
+    "briefings",
+}
+# List results merge without another model call.
+LIST_FIELDS = {
+    "actions": ("candidates",),
+    "topics": ("topics",),
+    "artifacts": ("decisions", "risks", "milestones", "deliverables", "follow_ups"),
+}
+# Upper bound on chunk requests per task; what is left over shows as partial coverage.
+MAX_CHUNK_CALLS = 40
+COMBINE_NOTE = (
+    "\n\nCombining partial results: each evidence item is one section of a {task} already"
+    " written from a consecutive stretch of the same material, in chronological order."
+    " Write one {task} for all of it: merge repeated points, keep every distinct one, and cite"
+    " the evidence items each part of your answer comes from (their source_id and revision"
+    " only, without times or quotes)."
+)
+
+
+@dataclass
+class _Call:
+    """What every request of one task on one route shares, plus its running totals."""
+
+    route: Route
+    llm: NativeLLM
+    task: str
+    prompt: str
+    schema: dict[str, Any]
+    language: str
+    target: str
+    context: dict[str, Any]
+    cap: int
+    policy: TaskPolicy
+    deadline_seconds: float
+    token: str
+    cancelled: asyncio.Event
+    spent: float
+    calls: int = 0
+    usage: dict[str, Any] = field(default_factory=dict[str, Any])
+
+
+def _timed_span(items: list[dict[str, Any]]) -> tuple[int | None, int | None]:
+    timed = [i for i in items if i.get("start_ms") is not None and i.get("end_ms") is not None]
+    if not timed:
+        return None, None
+    return min(i["start_ms"] for i in timed), max(i["end_ms"] for i in timed)
+
+
+def coverage(
+    evidence: list[dict[str, Any]], covered: list[dict[str, Any]], requests: int
+) -> dict[str, Any]:
+    """Which of the evidence the result was written from, for showing a partial result."""
+    start, end = _timed_span(covered)
+    total_start, total_end = _timed_span(evidence)
+    used = {item["source_id"] for item in covered}
+    return {
+        "complete": len(used) == len(evidence),
+        "sources": len(used),
+        "total_sources": len(evidence),
+        "start_ms": start,
+        "end_ms": end,
+        "total_start_ms": total_start,
+        "total_end_ms": total_end,
+        "requests": requests,
+    }
+
+
+def _unique(values: list[Any]) -> list[Any]:
+    seen: set[str] = set()
+    unique: list[Any] = []
+    for value in values:
+        key = json.dumps(value, sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            unique.append(value)
+    return unique
+
+
+def _finished(task: str, result: dict[str, Any], covered: list[dict[str, Any]]) -> dict[str, Any]:
+    prune_sources(result, covered)
+    result = RESULT_MODELS[task].model_validate(result).model_dump(mode="json")
+    validate_sources(result, covered)
+    return result
+
+
+def _expanded(
+    task: str,
+    result: dict[str, Any],
+    origin: dict[str, dict[str, Any]],
+    members: list[dict[str, Any]],
+    covered: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Replace citations of partial sections with those sections' own sources."""
+
+    def sources(refs: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+        cited = [origin[ref["source_id"]] for ref in refs if ref["source_id"] in origin]
+        return _unique([ref for section in cited for ref in section["source_refs"]])[:limit]
+
+    for section in cast(list[dict[str, Any]], result["sections"]):
+        if "note_ids" in section:
+            cited = [
+                origin[r["source_id"]] for r in section["source_refs"] if r["source_id"] in origin
+            ]
+            section["note_ids"] = sorted({n for c in cited for n in c.get("note_ids", [])})[:100]
+        section["source_refs"] = sources(section["source_refs"], 100)
+    if "citations" in result:
+        result["citations"] = sources(result["citations"], 200)
+    for name in ("warnings", "conflicts"):
+        if name in result:
+            result[name] = _unique(
+                [*result[name], *(value for member in members for value in member[name])]
+            )[:50]
+    return _finished(task, result, covered)
+
+
+def _concatenated(
+    task: str, partials: list[dict[str, Any]], covered: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Partial section results in order; minutes sections with the same id are joined."""
+    sections: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for partial in partials:
+        for section in cast(list[dict[str, Any]], partial["sections"]):
+            joined = by_id.get(section["id"]) if "id" in section else None
+            if joined is None:
+                sections.append(dict(section))
+                if "id" in section:
+                    by_id[section["id"]] = sections[-1]
+                continue
+            joined["body"] = "\n\n".join(b for b in (joined["body"], section["body"]) if b)[:20000]
+            joined["source_refs"] = _unique([*joined["source_refs"], *section["source_refs"]])[:100]
+            joined["note_ids"] = sorted({*joined["note_ids"], *section["note_ids"]})[:100]
+    result: dict[str, Any] = {"sections": sections[: 40 if task == "summary" else 100]}
+    for name, limit in (("citations", 200), ("warnings", 50), ("conflicts", 50)):
+        if name in partials[0]:
+            result[name] = _unique([value for partial in partials for value in partial[name]])[
+                :limit
+            ]
+    return _finished(task, result, covered)
 
 
 async def maybe_await[T](value: T | Awaitable[T]) -> T:
@@ -233,8 +384,8 @@ class InferenceService:
         cancelled = self.tokens.register(token)
         defaults = DEFAULTS[task]
         deadline = time.monotonic() + (parsed.budgets.deadline_seconds or defaults[0])
-        calls = 0
         estimated_spend = 0.0
+        call: _Call | None = None
         schema = RESULT_MODELS[task].model_json_schema()
         prompt = (self.prompt_root / task / "v1.txt").read_text(encoding="utf-8")
         prompt_fingerprint = fingerprint(
@@ -288,168 +439,90 @@ class InferenceService:
                             "invalid_input",
                             "Model context capacity is unknown; supply/test it before budgeted inference",
                         )
+                    b = parsed.budgets
+                    if b.max_cost is not None and (
+                        b.input_price_per_million is None or b.output_price_per_million is None
+                    ):
+                        raise ProviderError(
+                            "invalid_input",
+                            "Monetary caps require explicit input/output prices; no price is assumed",
+                        )
                     cap = min(
-                        parsed.budgets.output_tokens or defaults[1],
-                        route.profile.output_tokens or parsed.budgets.output_tokens or defaults[1],
+                        b.output_tokens or defaults[1],
+                        route.profile.output_tokens or b.output_tokens or defaults[1],
                         # Small windows (Ollama 8192) must keep room for the prompt.
                         route.profile.context_tokens // 4,
                     )
-                    selected = self._select_evidence(
-                        evidence,
-                        context,
-                        prompt,
-                        schema,
-                        language,
-                        route.profile.context_tokens,
-                        cap,
-                        task,
+                    call = _Call(
+                        route=route,
+                        llm=llm,
+                        task=task,
+                        prompt=prompt,
+                        schema=schema,
+                        language=language,
+                        target=target,
+                        context=context,
+                        cap=cap,
+                        policy=parsed,
+                        deadline_seconds=b.deadline_seconds or defaults[0],
+                        token=token,
+                        cancelled=cancelled,
+                        spent=estimated_spend,
                     )
-                    payload = {
-                        "output_language": language,
-                        "context": context,
-                        "evidence": selected,
-                        "output_schema": schema,
-                    }
-                    message = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-                    estimated_input = len((prompt + message).encode("utf-8"))
-                    b = parsed.budgets
-                    if b.max_cost is not None:
-                        if b.input_price_per_million is None or b.output_price_per_million is None:
-                            raise ProviderError(
-                                "invalid_input",
-                                "Monetary caps require explicit input/output prices; no price is assumed",
-                            )
-                        estimate = (
-                            estimated_input * b.input_price_per_million
-                            + cap * b.output_price_per_million
-                        ) / 1000000
-                        if estimate > b.max_cost:
-                            raise ProviderError(
-                                "quota",
-                                "Conservative estimated request cost exceeds configured cap",
-                                details={"estimate": estimate, "estimate_only": True},
-                            )
-                    messages: list[dict[str, Any]] = [{"role": "user", "content": message}]
-                    repairs = 0 if capability.structured_output.strict_schema else 1
-                    for attempt in range(repairs + 1):
-                        if calls >= parsed.budgets.max_requests:
-                            raise ProviderError("quota", "Task request budget exhausted")
-                        current_input = len(
-                            (prompt + "".join(m["content"] for m in messages)).encode("utf-8")
+                    chunks = self._plan_chunks(evidence, call, "")
+                    if task not in CHUNKED_TASKS:
+                        # Ask keeps its most relevant excerpts and cues the latest moments.
+                        chunks = chunks[:1]
+                    if evidence and not chunks:
+                        raise ProviderError(
+                            "quota",
+                            "No complete source fits within selected context; choose a larger context or narrower source scope",
                         )
-                        if current_input * 1.1 + cap > route.profile.context_tokens:
-                            raise ProviderError(
-                                "quota",
-                                "Request cannot reserve output and prompt overhead inside model context",
-                            )
-                        if parsed.budgets.max_cost is not None:
-                            assert parsed.budgets.input_price_per_million is not None
-                            assert parsed.budgets.output_price_per_million is not None
-                            reserved = (
-                                current_input * parsed.budgets.input_price_per_million
-                                + cap * parsed.budgets.output_price_per_million
-                            ) / 1000000
-                            if estimated_spend + reserved > parsed.budgets.max_cost:
-                                raise ProviderError(
-                                    "quota",
-                                    "Repair/fallback would exceed the same task monetary estimate cap",
-                                )
-                            estimated_spend += reserved
-                        calls += 1
-                        request = LLMRequest(
-                            operation_id=token,
-                            task=task,
-                            policy_revision=parsed.revision,
-                            system_text=f"{prompt}\n\nOutput language: write every generated text field in {target}. Quotes, names and human notes stay in their original language.",
-                            messages=messages,
-                            output_schema=schema,
-                            output_limit=cap,
-                            deadline=deadline,
-                            cancellation_token=token,
-                        )
-                        candidate = None
-                        await self._check_consent(route)
+                    partials: list[tuple[list[dict[str, Any]], dict[str, Any], list[Any]]] = []
+                    for chunk in chunks or [[]]:
+                        if partials and call.calls >= MAX_CHUNK_CALLS:
+                            break
                         try:
-                            candidate, usage = await self._collect(llm, request, cancelled)
-                            if isinstance(candidate, dict):
-                                prune_sources(candidate, selected)
-                            result = (
-                                RESULT_MODELS[task]
-                                .model_validate(candidate)
-                                .model_dump(mode="json")
-                            )
-                            validate_sources(result, selected)
-                            interpretations = self._validate_task(task, result, selected, context)
-                            return {
-                                "task": task,
-                                "schema_version": 1,
-                                "result": result,
-                                "prompt_version": "v1",
-                                "prompt_fingerprint": prompt_fingerprint,
-                                "input_fingerprint": input_fingerprint,
-                                "policy_revision": parsed.revision,
-                                "model_fingerprint": capability.fingerprint,
-                                **(
-                                    {"destination": route.connection.destination}
-                                    if task == "ask"
-                                    else {}
-                                ),
-                                "selected_source_ids": [item["source_id"] for item in selected],
-                                "usage": usage,
-                                "cancellation_token": token,
-                                "interpretations": interpretations,
-                                "budget": {
-                                    "requests": calls,
-                                    "token_estimator": "conservative_utf8_bytes_v1",
-                                    "cost_is_estimate": True,
-                                },
-                            }
-                        except (ValidationError, ProviderError) as exc:
-                            if isinstance(exc, ProviderError) and exc.code != "invalid_output":
-                                raise
-                            reason = (
-                                "; ".join(
-                                    f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-                                    for item in exc.errors()[:3]
-                                )
-                                if isinstance(exc, ValidationError)
-                                else exc.message
-                            )
-                            if attempt >= repairs:
-                                raise ProviderError(
-                                    "invalid_output",
-                                    f"The model's {task} output was rejected ({reason}). Retry, or choose a model that follows JSON schemas more reliably.",
-                                    retryable=True,
-                                    details={"reason": reason},
-                                ) from None
-                            if candidate is not None:
-                                messages.append(
-                                    {
-                                        "role": "assistant",
-                                        "content": json.dumps(candidate, ensure_ascii=False),
-                                    }
-                                )
-                            messages.append(
-                                {
-                                    "role": "user",
-                                    "content": f"The prior output was rejected: {reason}. Repair it: emit exactly one complete JSON object satisfying the supplied exact schema and selected source references. Do not add evidence or invent missing facts. Return only the corrected JSON object.",
-                                }
-                            )
-                            if (
-                                len(
-                                    (prompt + "".join(m["content"] for m in messages)).encode(
-                                        "utf-8"
-                                    )
-                                )
-                                * 1.1
-                                + cap
-                                > route.profile.context_tokens
-                            ):
-                                raise ProviderError(
-                                    "quota", "Repair would exceed the same model context budget"
-                                ) from None
+                            partials.append((chunk, *await self._call(call, chunk)))
+                        except ProviderError as exc:
+                            # Out of money for the rest: keep what is covered and say so.
+                            if partials and exc.code == "quota":
+                                break
+                            raise
+                    covered = [item for chunk, _, _ in partials for item in chunk]
+                    if len(partials) == 1:
+                        result, interpretations = partials[0][1], partials[0][2]
+                    else:
+                        result = await self._combine(
+                            call, [partial for _, partial, _ in partials], covered
+                        )
+                        interpretations = self._validate_task(task, result, covered, context)
+                    return {
+                        "task": task,
+                        "schema_version": 1,
+                        "result": result,
+                        "prompt_version": "v1",
+                        "prompt_fingerprint": prompt_fingerprint,
+                        "input_fingerprint": input_fingerprint,
+                        "policy_revision": parsed.revision,
+                        "model_fingerprint": capability.fingerprint,
+                        **({"destination": route.connection.destination} if task == "ask" else {}),
+                        "selected_source_ids": [item["source_id"] for item in covered],
+                        "coverage": coverage(evidence, covered, len(partials)),
+                        "usage": call.usage,
+                        "cancellation_token": token,
+                        "interpretations": interpretations,
+                        "budget": {
+                            "requests": call.calls,
+                            "token_estimator": "conservative_utf8_bytes_v1",
+                            "cost_is_estimate": True,
+                        },
+                    }
                 except ProviderError as exc:
                     last_error = exc
+                    if call is not None:
+                        # A fallback route shares the task's monetary estimate cap.
+                        estimated_spend = call.spent
                     if exc.code in {
                         "cancelled",
                         "permission",
@@ -468,51 +541,234 @@ class InferenceService:
             self.tokens.release(token)
 
     @staticmethod
-    def _select_evidence(
-        evidence: list[dict[str, Any]],
-        context: dict[str, Any],
-        prompt: str,
-        schema: dict[str, Any],
-        language: str,
-        context_tokens: int,
-        output_cap: int,
-        task: str,
-    ) -> list[dict[str, Any]]:
+    def _plan_chunks(
+        evidence: list[dict[str, Any]], call: _Call, note: str
+    ) -> list[list[dict[str, Any]]]:
+        """Pack evidence, in order, into requests that each fit the model's context.
+
+        A single source too large for any request is left out (and shows in coverage)."""
         base = len(
             (
-                prompt
+                call.prompt
+                + note
                 + json.dumps(
-                    {"context": context, "output_schema": schema, "language": language},
+                    {
+                        "output_language": call.language,
+                        "context": call.context,
+                        "evidence": [],
+                        "output_schema": call.schema,
+                    },
                     ensure_ascii=False,
+                    separators=(",", ":"),
                 )
             ).encode()
         )
-        available = int((context_tokens - output_cap) / 1.1) - base
-        if available <= 0:
+        room = int(((call.route.profile.context_tokens or 0) - call.cap) / 1.1) - base
+        if room <= 0:
             raise ProviderError(
                 "quota", "Context cannot reserve schema, prompt, output and ten-percent overhead"
             )
         ordered = (
             evidence[:12]
-            if task == "ask"
+            if call.task == "ask"
             else sorted(
                 evidence,
-                key=lambda item: (item.get("start_ms", 0), item["source_id"]),
-                reverse=task == "cues",
+                key=lambda item: (item.get("start_ms") or 0, item["source_id"]),
+                reverse=call.task == "cues",
             )
         )
-        selected: list[dict[str, Any]] = []
+        chunks: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
+        available = room
         for item in ordered:
             size = len(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode()) + 2
-            if size <= available:
-                selected.append(item)
-                available -= size
-        if evidence and not selected:
-            raise ProviderError(
-                "quota",
-                "No complete source fits within selected context; choose a larger context or narrower source scope",
+            if size > room:
+                continue
+            if size > available:
+                chunks.append(current)
+                current, available = [], room
+            current.append(item)
+            available -= size
+        if current:
+            chunks.append(current)
+        return chunks
+
+    async def _call(
+        self, call: _Call, selected: list[dict[str, Any]], note: str = ""
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """One validated structured result for `selected`, repairing once without strict schemas."""
+        task, prompt, cap, budgets = call.task, call.prompt, call.cap, call.policy.budgets
+        context_tokens = call.route.profile.context_tokens or 0
+        payload = {
+            "output_language": call.language,
+            "context": call.context,
+            "evidence": selected,
+            "output_schema": call.schema,
+        }
+        message = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        if budgets.max_cost is not None:
+            assert budgets.input_price_per_million is not None
+            assert budgets.output_price_per_million is not None
+            estimate = (
+                len((prompt + message).encode("utf-8")) * budgets.input_price_per_million
+                + cap * budgets.output_price_per_million
+            ) / 1000000
+            if estimate > budgets.max_cost:
+                raise ProviderError(
+                    "quota",
+                    "Conservative estimated request cost exceeds configured cap",
+                    details={"estimate": estimate, "estimate_only": True},
+                )
+        messages: list[dict[str, Any]] = [{"role": "user", "content": message}]
+        repairs = 0 if call.llm.capabilities.structured_output.strict_schema else 1
+        # max_requests bounds the attempts (first answer plus repairs) for one request.
+        attempts = min(repairs + 1, budgets.max_requests)
+        for attempt in range(attempts):
+            current_input = len((prompt + "".join(m["content"] for m in messages)).encode("utf-8"))
+            if current_input * 1.1 + cap > context_tokens:
+                raise ProviderError(
+                    "quota",
+                    "Request cannot reserve output and prompt overhead inside model context",
+                )
+            if budgets.max_cost is not None:
+                assert budgets.input_price_per_million is not None
+                assert budgets.output_price_per_million is not None
+                reserved = (
+                    current_input * budgets.input_price_per_million
+                    + cap * budgets.output_price_per_million
+                ) / 1000000
+                if call.spent + reserved > budgets.max_cost:
+                    raise ProviderError(
+                        "quota", "Request would exceed the task monetary estimate cap"
+                    )
+                call.spent += reserved
+            call.calls += 1
+            request = LLMRequest(
+                operation_id=call.token,
+                task=task,
+                policy_revision=call.policy.revision,
+                system_text=f"{prompt}{note}\n\nOutput language: write every generated text field in {call.target}. Quotes, names and human notes stay in their original language.",
+                messages=messages,
+                output_schema=call.schema,
+                output_limit=cap,
+                deadline=time.monotonic() + call.deadline_seconds,
+                cancellation_token=call.token,
             )
-        return selected
+            candidate = None
+            await self._check_consent(call.route)
+            try:
+                candidate, usage = await self._collect(call.llm, request, call.cancelled)
+                for key, value in usage.items():
+                    if isinstance(value, int | float) and not isinstance(value, bool):
+                        call.usage[key] = call.usage.get(key, 0) + value
+                if isinstance(candidate, dict):
+                    prune_sources(candidate, selected)
+                result = RESULT_MODELS[task].model_validate(candidate).model_dump(mode="json")
+                validate_sources(result, selected)
+                return result, self._validate_task(task, result, selected, call.context)
+            except (ValidationError, ProviderError) as exc:
+                if isinstance(exc, ProviderError) and exc.code != "invalid_output":
+                    raise
+                reason = (
+                    "; ".join(
+                        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                        for item in exc.errors()[:3]
+                    )
+                    if isinstance(exc, ValidationError)
+                    else exc.message
+                )
+                repair = [
+                    *(
+                        [
+                            {
+                                "role": "assistant",
+                                "content": json.dumps(candidate, ensure_ascii=False),
+                            }
+                        ]
+                        if candidate is not None
+                        else []
+                    ),
+                    {
+                        "role": "user",
+                        "content": f"The prior output was rejected: {reason}. Repair it: emit exactly one complete JSON object satisfying the supplied exact schema and selected source references. Do not add evidence or invent missing facts. Return only the corrected JSON object.",
+                    },
+                ]
+                repair_input = len(
+                    (prompt + "".join(m["content"] for m in [*messages, *repair])).encode("utf-8")
+                )
+                # No repair left, or none that fits the context: report the rejection
+                # itself, not the budget, so the cause (e.g. cut-off output) is visible.
+                if attempt + 1 >= attempts or repair_input * 1.1 + cap > context_tokens:
+                    raise ProviderError(
+                        "invalid_output",
+                        f"The model's {task} output was rejected ({reason}). Retry, or choose a model that follows JSON schemas more reliably.",
+                        retryable=True,
+                        details={"reason": reason},
+                    ) from None
+                messages.extend(repair)
+        raise ProviderError("quota", "Task request budget exhausted")
+
+    async def _combine(
+        self, call: _Call, partials: list[dict[str, Any]], covered: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Merge per-chunk results into one result for everything covered."""
+        task = call.task
+        if task in LIST_FIELDS:
+            merged: dict[str, Any] = {}
+            for name in LIST_FIELDS[task]:
+                seen: set[str] = set()
+                items: list[dict[str, Any]] = []
+                for partial in partials:
+                    for item in cast(list[dict[str, Any]], partial[name]):
+                        # Case, spacing and punctuation differences are the same item.
+                        text = str(item.get("description") or item.get("title")).casefold()
+                        key = " ".join(re.sub(r"[^\w]+", " ", text).split())
+                        if key not in seen:
+                            seen.add(key)
+                            items.append(item)
+                merged[name] = items[:100]
+            return merged
+        # Section results: the model combines the partial sections, citing them as evidence;
+        # each citation then becomes the original sources of the section it cites.
+        note = COMBINE_NOTE.format(task=task)
+        level = 0
+        while len(partials) > 1:
+            level += 1
+            parts: list[dict[str, Any]] = []
+            origin: dict[str, dict[str, Any]] = {}
+            owner: dict[str, int] = {}
+            for index, partial in enumerate(partials):
+                for number, section in enumerate(cast(list[dict[str, Any]], partial["sections"])):
+                    if not section["body"]:
+                        continue  # nothing to combine (an empty outline section)
+                    source_id = f"part-{level}-{index}-{number}"
+                    parts.append(
+                        {
+                            "source_id": source_id,
+                            "revision": 0,
+                            "kind": "partial",
+                            "heading": section["heading"],
+                            "text": section["body"],
+                        }
+                    )
+                    origin[source_id] = section
+                    owner[source_id] = index
+            groups = self._plan_chunks(parts, call, note)
+            if (
+                not groups
+                or sum(len(group) for group in groups) < len(parts)
+                or len(groups) >= len(partials)
+            ):
+                # Nothing to combine, a section too large for any request (planning would
+                # leave it out), or no progress: keep the sections in order instead.
+                return _concatenated(task, partials, covered)
+            combined: list[dict[str, Any]] = []
+            for group in groups:
+                result, _ = await self._call(call, group, note)
+                members = [partials[i] for i in sorted({owner[p["source_id"]] for p in group})]
+                combined.append(_expanded(task, result, origin, members, covered))
+            partials = combined
+        return partials[0]
 
     async def _cancellable(
         self, awaitable: Coroutine[Any, Any, T], cancelled: asyncio.Event | None, deadline: float
@@ -652,17 +908,38 @@ class InferenceService:
             ids = [section["id"] for section in result["sections"]]
             if len(ids) != len(set(ids)):
                 raise ProviderError("invalid_output", "Minutes section ids are not unique")
-            outline: list[Any] = context.get("outline", [])
-            outline_ids = [
-                cast(dict[str, Any], item)["id"]
-                for item in outline
+            outline = [
+                cast(dict[str, Any], item)
+                for item in cast(list[Any], context.get("outline", []))
                 if isinstance(item, dict) and cast(dict[str, Any], item).get("id")
             ]
-            if outline_ids and ids != outline_ids:
+            outline_ids = [item["id"] for item in outline]
+            remaining = iter(outline_ids)
+            if outline_ids and all(i in remaining for i in ids):
+                # Pruning drops a section whose text cites nothing valid; the outline keeps
+                # its slot, empty, as when the meeting had nothing for it.
+                sections = cast(list[dict[str, Any]], result["sections"])
+                by_id = {section["id"]: section for section in sections}
+                filled: list[dict[str, Any]] = [
+                    by_id.get(item["id"])
+                    or {
+                        "id": item["id"],
+                        "heading": str(item.get("heading") or item["id"])[:200],
+                        "body": "",
+                        "source_refs": [],
+                        "provenance": "Transcript",
+                        "note_ids": [],
+                    }
+                    for item in outline
+                ]
+                result["sections"] = filled
+            elif outline_ids:
                 raise ProviderError(
                     "invalid_output", "Minutes must preserve the selected human outline ids/order"
                 )
-            body = "\n".join(section["body"] for section in result["sections"])
+            body = "\n".join(
+                str(section["body"]) for section in cast(list[dict[str, Any]], result["sections"])
+            )
             for moment in context.get("important_moments", []):
                 if moment.get("include_in_minutes"):
                     for field in ("quote_snapshot", "note"):

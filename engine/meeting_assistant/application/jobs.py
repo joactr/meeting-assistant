@@ -73,7 +73,11 @@ def register_jobs(w: Workspace, r: CommandRegistry) -> None:
         selected: list[dict[str, Any]] = []
         with w.transaction():
             for job in jobs:
-                if job["status"] in ("failed", "cancelled") and (
+                # A finalize AI stage that recorded failed tasks succeeded as a job but still
+                # needs a rerun; Retry offers it, so it must not be a silent no-op.
+                output = cast(dict[str, Any], job.get("stage_output") or {})
+                soft_failed = job["status"] == "succeeded" and bool(output.get("failed"))
+                if (job["status"] in ("failed", "cancelled") or soft_failed) and (
                     not p.get("stage") or p["stage"] == job["stage"]
                 ):
                     selected.append(requeue_job(w, job))

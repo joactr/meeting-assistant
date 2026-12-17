@@ -4,11 +4,19 @@ All notable changes to Meeting Assistant are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.0.0]
 
 ### Fixed
 - Pyannote speaker detection no longer hangs while loading on Windows: workers keep their control pipe off standard input, which native libraries probe during import.
 - Phonon 2.5 downloads again: the catalog pins the model's current Hugging Face revision (the old one was removed upstream; file hashes are unchanged).
+- Summaries with Ollama work with thinking models such as qwen3: requests turn thinking off (it used the whole output budget) and constrain output to the result schema, so small local models no longer echo the request back.
+- **Retry summary, actions and topics** reruns the stage when some AI tasks failed; it previously did nothing. When a rejected answer cannot be repaired within the model's context, the error now says why it was rejected.
+- Cohere CUDA and other large runtime packs pass verification on Windows when file paths exceed 260 characters.
+- The same speaker split across two diarization windows stays one turn instead of showing **Multiple speakers**.
+- Summaries, actions, topics, minutes, memory, digests and briefings read the whole meeting even when it does not fit the model's context window: it is read in consecutive parts and the results are combined. Previously, whatever did not fit was silently left out (with Ollama's default 8192-token window, a 1-hour summary used only the first minute). A result written from part of the meeting (very long meetings hit the request limit) shows which part it covers. Repeated actions and topics are merged even when they differ only in case or punctuation.
+- Generated minutes no longer fail with "No complete source fits within selected context" on models with small context windows (Ollama's default 8192 tokens): each transcript line is sent with only the fields the model uses instead of its whole stored record, and the provenance rules already in the instructions are no longer repeated in every request.
+- Generated minutes no longer fail when the meeting had nothing for an outline section (for example, no decisions), or when the model wrote a section it could not cite: that section is left empty instead of rejecting the whole minutes.
+- **Some AI results failed** no longer stays under the meeting title after a successful retry, and no longer appears for meetings whose only problem was a capture gap.
 
 ## [1.0.0-rc.1]
 

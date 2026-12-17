@@ -91,6 +91,30 @@ def test_native_schema_field_is_not_interchanged(adapter, path, schema_key):
             assert "response_format" not in body
 
 
+def test_ollama_default_constrains_schema_without_thinking():
+    # Defaults as saved by setup (no strict_schema option): qwen3 thought through the whole
+    # num_predict budget, "json" mode let it echo the request envelope, and maxLength made
+    # Ollama's grammar fail. The default request must avoid all three.
+    connection, profile = values("ollama")
+    profile.options = {}
+    req = request()
+    req.output_schema = {
+        "type": "object",
+        "properties": {"body": {"type": "string", "minLength": 1, "maxLength": 20000}},
+        "required": ["body"],
+    }
+    llm = NativeLLM(
+        connection, profile, resolve_capabilities(connection, profile), None, httpx.AsyncClient()
+    )
+    _, body = llm.payload(req)
+    assert body["think"] is False
+    assert body["format"] == {
+        "type": "object",
+        "properties": {"body": {"type": "string"}},
+        "required": ["body"],
+    }
+
+
 def test_deepgram_final_and_speech_final_remain_distinct():
     connection, profile = values("deepgram")
     session = CloudSpeechSession(

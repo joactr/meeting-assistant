@@ -66,9 +66,11 @@ def validate_sections(
             or any(note not in note_ids for note in notes)
         ):
             fail("invalid_citation", "Minutes reference unknown human notes")
-        if section["source"] in ("Transcript", "Both") and not citations:
+        # An empty section (nothing in the meeting for it) has nothing to cite.
+        empty = not section["text"].strip()
+        if section["source"] in ("Transcript", "Both") and not citations and not empty:
             fail("invalid_citation", "Transcript-grounded sections require citations")
-        if section["source"] in ("Human note", "Both") and not notes:
+        if section["source"] in ("Human note", "Both") and not notes and not empty:
             fail("invalid_citation", "Human-note sections require note IDs")
         for citation in citations:
             source = evidence.get(citation.get("source_id"))
@@ -248,10 +250,20 @@ class NotesService:
                     "inference_not_configured",
                     "Choose a provider before requesting generated minutes",
                 )
-            # The utterance's own source_id names its audio source (shared by every line from
-            # it); the evidence id must be the utterance, so it goes after the spread.
+            # Only what the model needs: a full utterance row is ~400 bytes around a short
+            # text, which left no room for a single line in an 8192-token context. The
+            # utterance's own source_id names its audio source; the evidence id is the utterance.
             evidence = [
-                {**item, "id": item["id"], "source_id": item["id"], "type": "transcript"}
+                {
+                    "id": item["id"],
+                    "source_id": item["id"],
+                    "type": "transcript",
+                    "text": item.get("text", ""),
+                    "start_ms": item.get("start_ms"),
+                    "end_ms": item.get("end_ms"),
+                    "revision": item["revision"],
+                    "detected_language": item.get("language"),
+                }
                 for item in inputs["transcript"]
             ]
             evidence += [
@@ -273,7 +285,6 @@ class NotesService:
                 context={
                     "outline": outline,
                     "outline_guidance": MINUTES_OUTLINE,
-                    "provenance_policy": MINUTES_POLICY,
                     "note_revision": inputs["note_revision"],
                     "transcript_revision": inputs["transcript_revision"],
                 },
@@ -322,6 +333,8 @@ class NotesService:
                 "mode": "inference",
                 "prompt_version": generated.get("prompt_version"),
                 "input_fingerprint": generated.get("input_fingerprint"),
+                # What the minutes were written from, so partial minutes say so.
+                "coverage": generated.get("coverage"),
             }
         validate_sections(sections, source_map, note_ids)
         for conflict in conflicts:
