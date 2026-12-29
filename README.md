@@ -20,7 +20,7 @@ No account required. No bot joins your call.
 ## Get started
 
 1. **[Download the Windows installer](https://github.com/joactr/meeting-assistant/releases/latest/download/Meeting-Assistant-Setup.exe)** and run `Meeting-Assistant-Setup.exe`. It is unsigned, so Windows SmartScreen may show a warning. You don't need to download [runtime packs](https://github.com/joactr/meeting-assistant-runtimes) by hand.
-2. **Choose a transcription model.** Start with the recommended model. Select **Review download…** to check the size and license, then download it. You can skip summaries.
+2. **Choose a transcription model.** Start with the recommended model, which depends on your PC. Select **Review download…** to check the size and license, then download it. You can skip summaries.
 3. **Start your first meeting.** Open **New meeting**, check the audio sources and get everyone's permission before you select **Start recording**. To prepare an agenda first, choose **Create without recording**.
 
 **Using Teams, Zoom, Google Meet or Discord?** Select **Microphone and computer audio** to capture both sides of the call. Meeting Assistant records what plays through the selected Windows output device, including sounds from other apps. If you use a headset, make sure the call and Meeting Assistant use the same output.

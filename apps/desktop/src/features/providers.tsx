@@ -632,6 +632,17 @@ function SummarySetup() {
   return <LlmSetup />;
 }
 
+/** Whisper with a suitable GPU, TinyASR on modest computers, Parakeet otherwise. */
+export function recommendedAsr(asr: RecordData[], device: { hardwareConcurrency: number; deviceMemory?: number } = navigator) {
+  const find = (model: string) => asr.find((row) => id(row) === model);
+  // deviceMemory is approximate GiB, rounded to a power of two.
+  const modest = device.hardwareConcurrency <= 4 || (device.deviceMemory ?? 8) <= 4;
+  return asr.find((row) => id(row) === 'whisper-large-v3-turbo' && row.gpu === true)
+    ?? (modest ? find('tinyasr-en-es-it-pt') : undefined)
+    ?? find('parakeet-tdt-v3-int8')
+    ?? asr[0];
+}
+
 /** First-run setup: what the app does, transcription, audio, optional summaries, then the first meeting. */
 export function GetStarted({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const status = useResource('setup.status');
@@ -639,7 +650,7 @@ export function GetStarted({ open, onOpenChange }: { open: boolean; onOpenChange
   const setNewMeetingOpen = useInterface((state) => state.setNewMeetingOpen);
   const allItems = items(catalog.data);
   const asr = allItems.filter((row) => row.role === 'asr' && !row.blocked_reason);
-  const recommended = asr.find((row) => id(row) === 'whisper-large-v3-turbo' && row.gpu === true) ?? asr.find((row) => id(row) === 'parakeet-tdt-v3-int8') ?? asr[0];
+  const recommended = recommendedAsr(asr);
   const current = text(object(status.data?.asr).model_id, '');
   const speakers = allItems.filter((row) => row.role === 'diarization' && !row.blocked_reason);
   const currentSpeakers = text(object(status.data?.diarization).model_id, '');

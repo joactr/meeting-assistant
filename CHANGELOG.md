@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **Peel Listen 1**, a small English-only transcription model (67 MiB) that runs on the CPU. It writes numbers as words ("fifty three"). If Parakeet is already installed, the download also updates their shared runtime.
-- **TinyASR**, the smallest and fastest transcription model (36 MiB) for English, Spanish, Italian and Portuguese. It runs on the CPU and detects which of the four is spoken. It is less accurate than Phonon and Whisper, most noticeably when people talk over each other.
+- **TinyASR**, the smallest and fastest transcription model (36 MiB) for English, Spanish, Italian and Portuguese. It runs on the CPU and detects which of the four is spoken. It is less accurate than Phonon and Whisper, most noticeably when people talk over each other. First-run setup recommends it on computers without a suitable NVIDIA GPU that have about 4 GB of memory or at most 4 processor threads.
 
 ## [1.0.2]
 
