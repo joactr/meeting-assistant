@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Peel Listen 1**, a small English-only transcription model (67 MiB) that runs on the CPU. It writes numbers as words ("fifty three"). If Parakeet is already installed, the download also updates their shared runtime.
+
 ## [1.0.2]
 
 ### Changed

@@ -15,7 +15,7 @@ from ...infrastructure.hardware import detect_nvidia, evaluate_gpu_requirement
 from ...infrastructure.providers.contracts import Connection, ModelProfile, ProviderError
 from ...infrastructure.providers.registry import ProviderRegistry, descriptors, resolve_capabilities
 from ...infrastructure.resources import resource_root
-from ...infrastructure.workers.developer import target
+from ...infrastructure.workers.developer import compatible, target
 from ...infrastructure.workers.models import ModelRuntime
 from .catalog import CatalogService
 from .command_models import COMMAND_MODELS
@@ -242,6 +242,13 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
             and (catalog.install_root / entry["id"] / entry["revision"]).is_dir()
         )
 
+    def outdated(entry: dict[str, Any], pack: dict[str, Any] | None) -> bool:
+        """The installed pack is older than this model needs; an explicit download updates it."""
+        found = runtime.installed_manifest(pack["id"]) if pack else None
+        return found is not None and not compatible(
+            str(found[1].get("version")), entry.get("runtime", {}).get("version_range", "")
+        )
+
     async def drop_damaged(identity: str) -> None:
         """An explicit download replaces a pack that failed its integrity check."""
         found = runtime.installed_manifest(identity)
@@ -294,8 +301,10 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
             entry["runtime_id"] = runtime["id"] if runtime else None
             entry["gpu"] = bool(runtime and "host_check" in runtime)
             entry["files_installed"] = installed(entry)
+            entry["runtime_outdated"] = outdated(entry, runtime)
             entry["installed"] = entry["files_installed"] and (
-                not family or (runtime is not None and runtime["installed"])
+                not family
+                or (runtime is not None and runtime["installed"] and not entry["runtime_outdated"])
             )
         for entry in entries:
             if entry["id"] in downloads:
@@ -339,7 +348,11 @@ def register_workflows(workspace: Workspace, registry: CommandRegistry) -> None:
                 "nothing was downloaded.",
             )
         ids = [entry["id"]] + ([runtime["id"]] if runtime else [])
-        needed = [by_id[i] for i in ids if not installed(by_id[i])]
+        needed = [
+            by_id[i]
+            for i in ids
+            if not installed(by_id[i]) or (i != entry["id"] and entry["runtime_outdated"])
+        ]
         consent: dict[str, Any] = {
             "accepted_license": p.get("accepted_license", False),
             "accepted_destination": p.get("accepted_destination", False),

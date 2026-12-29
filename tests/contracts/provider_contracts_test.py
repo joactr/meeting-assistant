@@ -1,8 +1,12 @@
 """Deterministic wire/value fixtures; never claim credentialed inference evidence."""
 
 import io
+import runpy
 import struct
+import sys
 import time
+from pathlib import Path
+from types import ModuleType
 
 import httpx
 import pytest
@@ -189,6 +193,25 @@ def test_parakeet_never_advertises_word_confidence_or_bias():
     assert not caps.confidence
     assert caps.vocabulary.mode == "none"
     assert not caps.streaming.native
+
+
+def test_peel_listen_shares_the_sherpa_adapter_but_claims_no_language_detection():
+    connection, profile = values("sherpa-parakeet")
+    peel = profile.model_copy(update={"options": {"catalog_id": "peel-listen-1"}})
+    assert resolve_capabilities(connection, profile).languages.detect
+    assert not resolve_capabilities(connection, peel).languages.detect
+
+
+def test_peel_marks_become_case_and_punctuation(monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", ModuleType("numpy"))  # only in worker packs
+    path = Path(__file__).parents[2] / "workers/sherpa/worker.py"
+    tidy = runpy.run_path(str(path), run_name="sherpa_worker")["tidy"]
+    assert (
+        tidy("and<cap> what a coat sir<.> set<cap> alarm for seven am<.>")
+        == "And what a coat sir. Set alarm for seven am."
+    )
+    assert tidy("the nasa<upp> team<,> o'brien <cap> <?>") == "the NASA team, O'brien?"
+    assert tidy("<.> <unk>") == tidy("") == ""
 
 
 def test_phonon_is_local_with_word_timings_and_no_bias():

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -155,6 +156,46 @@ async def workspace(tmp_path: Path):
         yield w
     finally:
         w.close()
+
+
+async def test_model_needing_a_newer_pack_is_not_installed_with_the_old_one(workspace, monkeypatch):
+    root = workspace.root / "inference"
+
+    async def listed() -> dict:
+        items = (await workspace.adispatch("catalog.list", {}))["items"]
+        return {i["id"]: i for i in items}
+
+    items = await listed()
+    peel, parakeet = items["peel-listen-1"], items["parakeet-tdt-v3-int8"]
+    if not peel["runtime_id"]:
+        pytest.skip("no signed runtime for this platform")
+    assert peel["runtime_id"] == parakeet["runtime_id"] and not peel["runtime_outdated"]
+    for model in (peel, parakeet):
+        (root / model["id"] / model["revision"]).mkdir(parents=True)
+    want = items[peel["runtime_id"]]["runtime_manifest"]
+    old = {**want, "version": "1.0.0-rc.2"}
+    pack(root, peel["runtime_id"], "1.0.0-rc.2", manifest=old, resolved={})
+    items = await listed()
+    assert items["parakeet-tdt-v3-int8"]["installed"] is True
+    assert items["peel-listen-1"]["installed"] is False
+    assert items["peel-listen-1"]["runtime_outdated"] is True
+
+    fetched: list[str] = []
+
+    async def fake_download(self, identity: str, **_: object) -> dict:
+        fetched.append(identity)
+        return {"id": identity, "revision": "x"}
+
+    monkeypatch.setattr(CatalogService, "download", fake_download)
+    consent = {"accepted_license": True, "accepted_destination": True}
+    await workspace.adispatch("catalog.download", {"id": "parakeet-tdt-v3-int8", **consent})
+    await workspace.adispatch("catalog.download", {"id": "peel-listen-1", **consent})
+    await asyncio.sleep(0.05)
+    assert fetched == [peel["runtime_id"]]  # only the shared pack, and only for Peel
+    pack(root, peel["runtime_id"], "1.0.3", manifest={**want, "version": "1.0.3"}, resolved={})
+    items = await listed()
+    assert items["parakeet-tdt-v3-int8"]["installed"] is True
+    assert items["peel-listen-1"]["installed"] is True
 
 
 async def test_older_compatible_pack_counts_as_installed_until_damaged(workspace):

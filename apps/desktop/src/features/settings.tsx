@@ -124,6 +124,7 @@ const credits = [
   ['Whisper large-v3', 'OpenAI; CTranslate2 conversion by SYSTRAN', 'MIT', 'https://huggingface.co/Systran/faster-whisper-large-v3'],
   ['Parakeet TDT 0.6B v3', 'NVIDIA; converted to ONNX and int8-quantized by sherpa-onnx (modified)', 'CC BY 4.0 (creativecommons.org/licenses/by/4.0)', 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3'],
   ['Phonon-2.5', 'Fermion Research; re-trained for 25 languages and compressed from NVIDIA Parakeet TDT 0.6B v3 (modified)', 'CC BY 4.0 (creativecommons.org/licenses/by/4.0)', 'https://huggingface.co/FermionResearch/Phonon-2.5'],
+  ['Peel Listen 1', 'BananaPeelLabs, fine-tuned from SpeedASR-v1-65M by SpeedAudio; English only', 'Apache-2.0 (apache.org/licenses/LICENSE-2.0)', 'https://huggingface.co/BananaPeelLabs/peel-listen-1'],
   ['Cohere Transcribe 2 Nano', 'Cohere Labs; 450M, 14 languages', 'Apache-2.0 (apache.org/licenses/LICENSE-2.0)', 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano'],
   ['Cohere Transcribe 2', 'Cohere Labs; 14 languages', 'Apache-2.0 (apache.org/licenses/LICENSE-2.0)', 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0'],
   ['speaker-diarization-community-1', 'pyannote', 'CC BY 4.0 (creativecommons.org/licenses/by/4.0)', 'https://huggingface.co/pyannote/speaker-diarization-community-1'],

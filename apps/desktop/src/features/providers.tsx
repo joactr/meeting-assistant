@@ -292,6 +292,7 @@ const MODEL_NAMES: Record<string, string> = {
   'cohere-transcribe-2.0': 'Cohere Transcribe 2.0',
   'cohere-transcribe-2.0-nano': 'Cohere Transcribe 2.0 Nano',
   'phonon-2.5': 'Phonon 2.5',
+  'peel-listen-1': 'Peel Listen 1',
   'community-1': 'Speaker Labels (Community 1)',
   'multilingual-e5-small-onnx': 'Multilingual E5 Small',
 };
@@ -308,6 +309,7 @@ const MODEL_NOTES: Record<string, string> = {
   'whisper-small-multilingual': '99 languages · lightest, less accurate',
   'parakeet-tdt-v3-int8': '25 European languages · fast',
   'phonon-2.5': '25 languages · Parakeet retrained by Fermion Research',
+  'peel-listen-1': 'English only · very small and fast',
   'cohere-transcribe-2.0-nano': '14 languages · small',
   'cohere-transcribe-2.0': '14 languages · large, high accuracy',
   'community-1': 'Tells speakers apart in the transcript',
@@ -322,7 +324,7 @@ const modelBytes = (entry: RecordData): number => typeof entry.bytes === 'number
 function downloadPlan(entry: RecordData, catalogItems: RecordData[]) {
   const runtime = catalogItems.find((row) => row.id === entry.runtime_id);
   const modelSize = entry.files_installed ? 0 : modelBytes(entry);
-  const runtimeSize = runtime && !runtime.installed ? modelBytes(runtime) : 0;
+  const runtimeSize = runtime && (!runtime.installed || entry.runtime_outdated) ? modelBytes(runtime) : 0;
   const diskBytes = (modelSize ? number(object(entry.minimum_resources).free_disk_bytes) : 0)
     + (runtimeSize ? number(object(runtime?.minimum_resources).free_disk_bytes) : 0);
   return { runtime, modelSize, runtimeSize, totalSize: modelSize + runtimeSize, diskBytes };

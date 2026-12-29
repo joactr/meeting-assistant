@@ -210,8 +210,9 @@ def resolve_capabilities(connection: Connection, profile: ModelProfile) -> Capab
             vocabulary={"mode": "prompt_hint", "max_tokens": 223, "update_policy": "next_chunk"},
         )
     elif adapter == "sherpa-parakeet":
+        english_only = options.get("catalog_id") == "peel-listen-1"
         values.update(
-            languages={"detect": True, "code_switch": True},
+            languages={} if english_only else {"detect": True, "code_switch": True},
             timestamps={"token": True, "segment": True},
         )
     elif adapter == "fermion-phonon":
