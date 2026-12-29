@@ -2,109 +2,109 @@
   "schema_version": 1,
   "id": "runtime-sherpa-windows-x86_64",
   "role": "runtime",
-  "revision": "1.0.0-rc.2",
+  "revision": "1.0.3",
   "source": "target-native frozen-lock source build",
   "files": [
     {
-      "path": "sherpa-1.0.0-rc.2-windows-x86_64.zip",
-      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.0-rc.2/sherpa-1.0.0-rc.2-windows-x86_64.zip",
-      "bytes": 38269034,
-      "sha256": "efbca414a62eb2b4ca84c50746eff0ec83a9d9b959be2b0640b338cd75975252"
+      "path": "sherpa-1.0.3-windows-x86_64.zip",
+      "url": "https://github.com/joactr/meeting-assistant-runtimes/releases/download/v1.0.3/sherpa-1.0.3-windows-x86_64.zip",
+      "bytes": 37921850,
+      "sha256": "acfbc4d283f510e5aa014c61249a8a983abeeecf862990e714e9b8d8377c9dde"
     }
   ],
   "runtime_manifest": {
     "schema_version": 1,
     "family": "sherpa",
-    "version": "1.0.0-rc.2",
+    "version": "1.0.3",
     "platform": "windows-x86_64",
     "protocol_major": 1,
     "executable": "meeting-sherpa.exe",
-    "executable_sha256": "090c5548ab5b56b071fd28660db1128db662457625ff0da365f41c7c958b797e",
+    "executable_sha256": "6db86a81f83e3940eb5f7e508f911028498d5fddb722937d93c07ce173af15b8",
     "files": [
       {
         "path": "_internal/_asyncio.pyd",
-        "bytes": 74096,
-        "sha256": "c77de90cad749087a0c5dc5e19d78d24f6ef44e7e5ac19b8420cfc0cea62395d"
+        "bytes": 59392,
+        "sha256": "fb7c3e2ac6c1608f2666bf8a642b2084640e76fe394badb8ea77b0bf21c36899"
       },
       {
         "path": "_internal/_bz2.pyd",
-        "bytes": 86896,
-        "sha256": "65f610646d10d5babea080e060d244b546ec52c54012e5e937dc72dcc2e2e7bc"
+        "bytes": 73216,
+        "sha256": "d09ad848cf0cb4f44861f4aa00aae5d3b65730b3691a288239243d9bd25ae271"
       },
       {
         "path": "_internal/_ctypes.pyd",
-        "bytes": 127480,
-        "sha256": "0e56107a891100535f2da79d85a5ae65ff1227b4765bd108f8593ac1a1110d81"
+        "bytes": 116224,
+        "sha256": "b84e3a6adf05705ffb90378d645901a41898e1b2a8a8204be33cbf4c25f9ea7f"
       },
       {
         "path": "_internal/_decimal.pyd",
-        "bytes": 262000,
-        "sha256": "aeacfead2befcc0768063a037bb64bd32109ae09cb144e5f571b04dd7965db9d"
+        "bytes": 244736,
+        "sha256": "709b090cb8de0132fb748d34a8959fee59a0c51f80d3e84b12934fc1f8b26311"
       },
       {
         "path": "_internal/_hashlib.pyd",
-        "bytes": 68976,
-        "sha256": "03d233dbace599168eaffec823de6ed7beec8c2a4ebfe9b8a3d8e042a59af3ba"
+        "bytes": 54784,
+        "sha256": "e4c4d090e1a179605e2663abc19b22ee32ae684b36dd525dae8d23d7990e72a5"
       },
       {
         "path": "_internal/_lzma.pyd",
-        "bytes": 161136,
-        "sha256": "e3deecc1f59a3b811c608861decd84de1e8df8bafd5e2b39188861318c5a38cf"
+        "bytes": 147968,
+        "sha256": "65d0e0fae603c74055ad05db9c7c80a9973d797410e0f8f9a9b597dad1024042"
       },
       {
         "path": "_internal/_multiprocessing.pyd",
-        "bytes": 37368,
-        "sha256": "2c636df7059cb0dd7e978dd735c7c5c8ddb09cf94754cf9e232296b96c5c545a"
+        "bytes": 24064,
+        "sha256": "4caa62fcd9fa6fdf0e949e8a6bb882c2b17b0daef58fcb05d4209a004c5f756c"
       },
       {
         "path": "_internal/_overlapped.pyd",
-        "bytes": 57336,
-        "sha256": "662126ff80c3a1b4cedf74074029c12ae4743e6d3b37376e39ac70aacb7d4d3c"
+        "bytes": 44032,
+        "sha256": "cc55539216639b50cc1665e68647bb2abf8b141d2ec191fb4d244bd474b3afd0"
       },
       {
         "path": "_internal/_queue.pyd",
-        "bytes": 33784,
-        "sha256": "48e76e0ad63f6932b4a77b5819f41c1e7595636ca8d9e824f0943a14b8bb5035"
+        "bytes": 20992,
+        "sha256": "8be20dd49b0cc0dde6f2e99d7bdcd6545b01e69c2b5a740c89ab532bf69dba8c"
       },
       {
         "path": "_internal/_socket.pyd",
-        "bytes": 85496,
-        "sha256": "3efa4636cf9e350856f6927d67a4c2564bf9bd2758a00bbf17d3aece5b60016d"
+        "bytes": 71680,
+        "sha256": "d07625b7272b064f1102f8fdffab6800f0bc81f05bbf573d46f22727062db685"
       },
       {
         "path": "_internal/_ssl.pyd",
-        "bytes": 179432,
-        "sha256": "0bc527d2dbc50009f43b2ed5d5982c4f63f4b647647ffa9eda612dcda80f6040"
+        "bytes": 165376,
+        "sha256": "2a6462ae68a40aad27badb110530506a43c2978efcc1561e98f9f0c1a8826112"
       },
       {
         "path": "_internal/_uuid.pyd",
-        "bytes": 27128,
-        "sha256": "acce4f281d7ffb2dec0997527faf25b1df62ad7bd3032c568ddcf65c90edc867"
+        "bytes": 13824,
+        "sha256": "15fe2f8df0977a993b94034335088cba975401d643db681dcd3294f3045fbfca"
       },
       {
         "path": "_internal/_wmi.pyd",
-        "bytes": 40304,
-        "sha256": "a980f1e7a29842bd946863fc2693fbeb555a9dc0f9e1630dfed9a2fcdef3ece2"
+        "bytes": 26112,
+        "sha256": "94fb1556f5681dea9edfff26ae2f0383c0b0a57124b5c04c8b112739b78ef2c2"
       },
       {
         "path": "_internal/base_library.zip",
         "bytes": 1333717,
-        "sha256": "b323a233bd81615a7b18fb20d4eb787cbcff795afeac311b3c338873a2f9b3e3"
+        "sha256": "0e84f06ceed6fd463a05cd438cb72eda6b53531c2c26e4e28b6861d418ee301e"
       },
       {
-        "path": "_internal/libcrypto-3.dll",
-        "bytes": 5231472,
-        "sha256": "ccfffddcd3defb8d899026298af9af43bc186130f8483d77e97c93233d5f27d7"
+        "path": "_internal/libcrypto-3-x64.dll",
+        "bytes": 5932032,
+        "sha256": "5d1f5f0caf60ae9f1140f9c690cd994432946fa25b0c48c6f454eb03a425db0f"
       },
       {
         "path": "_internal/libffi-8.dll",
-        "bytes": 39696,
-        "sha256": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
+        "bytes": 27648,
+        "sha256": "f6a7d8221d02a990f752b88372e2937767fcd479322d6350fcc8314490aeb4bd"
       },
       {
-        "path": "_internal/libssl-3.dll",
-        "bytes": 794992,
-        "sha256": "007142039f04d04e0ed607bda53de095e5bc6a8a10d26ecedde94ea7d2d7eefe"
+        "path": "_internal/libssl-3-x64.dll",
+        "bytes": 936448,
+        "sha256": "418f60c36553948d48805207b9af621ddf30f8beb6ee3dcd8599cecd0a7012d8"
       },
       {
         "path": "_internal/numpy/__config__.py",
@@ -4819,7 +4819,7 @@
       {
         "path": "_internal/numpy-2.5.4.dist-info/RECORD",
         "bytes": 87792,
-        "sha256": "c2df0f0e3374602e687d90bcf995bcd620cc858f672637636fe04aaa95971482"
+        "sha256": "ab3f7330cf36357c9d7eb3623e5b3138090bf1906de5fd77e22df207b67a7602"
       },
       {
         "path": "_internal/numpy-2.5.4.dist-info/REQUESTED",
@@ -4843,18 +4843,18 @@
       },
       {
         "path": "_internal/pyexpat.pyd",
-        "bytes": 205304,
-        "sha256": "d615e193d1affcdbfe504e90d3621cbdcff94bf72b79d899126534507fd6d27a"
+        "bytes": 192000,
+        "sha256": "945bb207793314d4c5c3a18bb145920b7f1af238c8f04b5df2818fed756010aa"
       },
       {
         "path": "_internal/python312.dll",
-        "bytes": 6945272,
-        "sha256": "9a0e3435aaa680d868150f87ab3e388ad2eebc22f87e036155c7b4eda8cd2120"
+        "bytes": 6959616,
+        "sha256": "e4b418a8724e1d76cdb4de35d6cbf99aab2455f4720e72f6b353ce0e48ea065f"
       },
       {
         "path": "_internal/select.pyd",
-        "bytes": 33136,
-        "sha256": "d4d7181b11db0bd22a6cd5cda6f8583d1f5c77615fd0a6ca33350619d6e0438a"
+        "bytes": 18944,
+        "sha256": "80442d706e3ab5dc45ee1a2705ec850b644a0b96624a374d01df168cc43119eb"
       },
       {
         "path": "_internal/setuptools/_vendor/importlib_metadata-8.7.1.dist-info/INSTALLER",
@@ -5004,7 +5004,7 @@
       {
         "path": "_internal/sherpa_onnx-2.0.4.dist-info/RECORD",
         "bytes": 1477,
-        "sha256": "db7958e7781bbc472f91f330983d1d8f9660674ced79b51ca620660fc934833e"
+        "sha256": "8558ece34b87ec5628db183842d2a85e61428f0a9763b002ad75c4db70f89769"
       },
       {
         "path": "_internal/sherpa_onnx-2.0.4.dist-info/REQUESTED",
@@ -5053,41 +5053,41 @@
       },
       {
         "path": "_internal/unicodedata.pyd",
-        "bytes": 1140592,
-        "sha256": "208ee1cd3cbad0828433ca7246b05be2b1ff5569983d27d296c0b38888585488"
+        "bytes": 1126400,
+        "sha256": "cc7d9f6dfb20d9a416d846ac485cadbeabc5f05068a2d3b7cb3bb43e07ee048a"
       },
       {
         "path": "_internal/VCRUNTIME140.dll",
-        "bytes": 120400,
-        "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4"
+        "bytes": 99840,
+        "sha256": "1a130e77ef1995a593e7e621fa384c8404dcfa90ba705fb12ac8ad47b2812edb"
       },
       {
         "path": "_internal/VCRUNTIME140_1.dll",
-        "bytes": 49776,
-        "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8"
+        "bytes": 29184,
+        "sha256": "bd7fcd1973d05e358329c06c56435396f7e9c50fb6fe6a3b4d33eb7489a73e69"
       },
       {
         "path": "meeting-sherpa.exe",
-        "bytes": 7200982,
-        "sha256": "090c5548ab5b56b071fd28660db1128db662457625ff0da365f41c7c958b797e"
+        "bytes": 7201900,
+        "sha256": "6db86a81f83e3940eb5f7e508f911028498d5fddb722937d93c07ce173af15b8"
       },
       {
         "path": "third-party-notices.json",
-        "bytes": 655410,
-        "sha256": "f0a5e96582c1fb85582a832cb899d1a707398227540503615482a586c59b54ba"
+        "bytes": 642871,
+        "sha256": "2de2dfb622c2c74e5e3620cb15aa26bd3108d6fd343e52b355602594e775d89e"
       },
       {
         "path": "THIRD_PARTY_NOTICES.txt",
-        "bytes": 646334,
-        "sha256": "b6f3c1270c442d9f8a5ce785f57a0cac8159e7b502c1a113d46a828860091772"
+        "bytes": 634326,
+        "sha256": "2673ae418345788fa5cf5ccb2025c00af3556ba70b09ead442ee13b19599ae6e"
       }
     ],
     "build": {
       "python": "3.12.10",
       "worker_lock_sha256": "29aeb3c746741c32ed92d53ded9addeff7c6096c8cad03b2021e00dd74d7d358",
-      "source_sha256": "4cea2f2f13b036fff5b61cf848269e0ed529c7b0dd305f8b322b377388ef3867",
+      "source_sha256": "140210cd37f95ad0721c6464b09dd7b01f2f4f6ae15c341848b2cf1dfaa0d27f",
       "protocol_source_sha256": "9d23236a469eb80b955d81fb0e04ea3ef541a4fcd054dc3c18c536c0062b6b18",
-      "builder_sha256": "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
+      "builder_sha256": "f04c099beb0beaff19508aa3f85ddf53339d3581d599ca768d89a218e0d62809",
       "notices_sha256": "f3d4edf79db8cda200328168115dec65139481613a8c83b3fbe7624a0a3f33f5",
       "descriptor_sha256": "8a90dd8302fe77ae5dca274a500f59e91916211ef31fbf052b2ab567a8dd21e3"
     },
@@ -5103,9 +5103,9 @@
   },
   "license_audit": {
     "approved": true,
-    "artifact_sha256": "efbca414a62eb2b4ca84c50746eff0ec83a9d9b959be2b0640b338cd75975252",
+    "artifact_sha256": "acfbc4d283f510e5aa014c61249a8a983abeeecf862990e714e9b8d8377c9dde",
     "reviewer": "jmacosta (publisher); technical review by omp assistant",
-    "evidence": "Same contents policy as 1.0.0-rc.1 (commit 4c1a1fd: no PyAV/FFmpeg, libsndfile, UCRT/API-set DLLs) plus worker stdin fix ea82e3b; packaged smoke 2026-12-16: all nine engines initialized, ASR/embeddings/diarization verified. Publisher accepts Visual Studio redistribution, Azure Speech SDK and NVIDIA CUDA/cuDNN terms as instructed."
+    "evidence": "Inspected third-party-notices.json inside this exact archive: every listed distribution carries non-empty license text. Reviewed the native library and large-file lists; no model weights, FFmpeg/x264/x265, libsndfile or LAME found, and no builder username in any file. The extracted worker was started from this archive and transcribed test audio. PyInstaller is GPL-2.0-or-later with its bundling exception. 12 components. sherpa-onnx and sherpa-onnx-core 2.0.4 are Apache-2.0 with license files included; other components are permissive."
   },
   "transformations": [
     "PyInstaller isolated CPU executable"
@@ -5121,13 +5121,13 @@
     "version_range": ">=1.0.0,<2.0.0"
   },
   "minimum_resources": {
-    "free_disk_bytes": 300199662,
+    "free_disk_bytes": 301876095,
     "ram_bytes": null
   },
   "capability_profile": {
     "protocol_major": 1,
     "gpu_variant": false
   },
-  "signature": "kSo/+rnFIpyk1+SQIbdGAYCF19s7YpkajDfD8oqtNFQv+jiXP+Q3DHDGlnUZJAGOW46G4d7HAwbZL9W6uTXqBA==",
+  "signature": "FNfZXDG7mEHnMn7g225gmCiv7OzL69UFDfb+G+aawKRWM4inWvdXiHPmohriWbYQW9pLYajGYQuyy7ilWh4OAQ==",
   "blocked_reason": null
 }
