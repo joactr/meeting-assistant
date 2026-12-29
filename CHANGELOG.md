@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.3]
+
+### Security
+- The Phonon runtime now ships Transformers 5.25.0, which fixes GHSA-p9cj-vqc4-6qf6. Meeting Assistant did not use the affected feature. Existing Phonon installations keep working with the runtime they have.
+
 ### Added
 - **Peel Listen 1**, a small English-only transcription model (67 MiB) that runs on the CPU. It writes numbers as words ("fifty three"). If Parakeet is already installed, the download also updates their shared runtime.
 
