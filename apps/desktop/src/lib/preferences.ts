@@ -2,6 +2,9 @@ import { useSyncExternalStore } from 'react';
 import { nativeAvailable, nativeRequest } from './bridge';
 import { object, type Payload, type RecordData } from './data';
 
+/** `selected_tabs` key set once the user has chosen whether to check for updates. */
+export const UPDATE_CHECKS_ANSWERED = 'update-checks';
+
 let queue: Promise<unknown> = Promise.resolve();
 
 export function updatePreferences(changes: Payload): Promise<RecordData> {

@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { nativeAvailable, nativeRequest } from '../lib/bridge';
 import { flushDrafts } from '../lib/drafts';
 import { useNativeResource, useResource } from '../lib/queries';
-import { updatePreferences } from '../lib/preferences';
+import { UPDATE_CHECKS_ANSWERED, updatePreferences } from '../lib/preferences';
 import { useInterface } from '../lib/ui-store';
 import { id, item, items, label, object, revision, text, type Json, type Payload, type RecordData } from '../lib/data';
 import { AsyncView, Badge, buttonClass, CommandForm, ConfirmCommand, Details, Empty, ErrorNotice, FieldInput, Modal, Notice, PageHeader, Panel, TabSet, Toolbar, type Field } from '../components/ui';
@@ -243,7 +243,7 @@ export function UpdatesSettings() {
     useInterface.getState().setSettingsDraft('updates', { values: { consent: nextConsent, privacy: nextPrivacy, channel: nextChannel } });
   };
   const update = useMutation({ mutationFn: async (operation: 'check' | 'install' | 'save') => {
-    if (operation === 'save') return updatePreferences({ updates: { consent, channel, privacy_mode: privacy } });
+    if (operation === 'save') return updatePreferences({ updates: { consent, channel, privacy_mode: privacy }, selected_tabs: { [UPDATE_CHECKS_ANSWERED]: 'yes' } });
     await flushDrafts();
     return nativeRequest(operation === 'check' ? 'update_check' : 'update_install');
   }, onSuccess: (result, operation) => {

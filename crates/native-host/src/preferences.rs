@@ -23,6 +23,7 @@ impl Default for Window {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Updates {
+    /// Automatic update checks: on unless turned off in Settings.
     pub consent: bool,
     /// Retained only so stored preferences keep deserializing; every build uses the one GitHub feed.
     pub channel: String,
@@ -31,7 +32,7 @@ pub struct Updates {
 impl Default for Updates {
     fn default() -> Self {
         Self {
-            consent: false,
+            consent: true,
             channel: "stable".into(),
             privacy_mode: false,
         }
@@ -127,21 +128,15 @@ mod tests {
     }
 
     #[test]
-    fn default_update_consent_is_ungranted() {
-        assert!(!Updates::default().consent);
-        assert!(!Preferences::default().updates.consent);
-    }
-
-    #[test]
-    fn missing_file_defaults_update_consent_to_false() {
+    fn missing_file_enables_update_checks() {
         let path = temp_prefs_path("missing");
         let store = Store::open(path.clone()).unwrap();
-        assert!(!store.value.updates.consent);
+        assert!(store.value.updates.consent);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
-    fn absent_consent_field_in_stored_json_defaults_to_false() {
+    fn absent_consent_field_in_stored_json_enables_update_checks() {
         let path = temp_prefs_path("absent-field");
         std::fs::write(
             &path,
@@ -149,20 +144,20 @@ mod tests {
         )
         .unwrap();
         let store = Store::open(path.clone()).unwrap();
-        assert!(!store.value.updates.consent);
+        assert!(store.value.updates.consent);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
-    fn explicit_consent_grant_is_preserved() {
-        let path = temp_prefs_path("explicit-grant");
+    fn turning_update_checks_off_is_preserved() {
+        let path = temp_prefs_path("opt-out");
         let mut store = Store::open(path.clone()).unwrap();
         let mut updated = store.value.clone();
-        updated.updates.consent = true;
+        updated.updates.consent = false;
         store.persist(updated).unwrap();
 
         let reopened = Store::open(path.clone()).unwrap();
-        assert!(reopened.value.updates.consent);
+        assert!(!reopened.value.updates.consent);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

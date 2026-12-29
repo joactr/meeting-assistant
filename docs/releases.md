@@ -44,6 +44,11 @@ for any rebuilt runtime packs. Run `just check` and `just test` first; the scrip
 The local publisher sends Git's credential request with LF line endings, even
 on Windows, so older Git clients accept the blank line that ends the request.
 
+Before releasing from another PC, match the environment that built the packs, or
+the command rebuilds all of them: set `UV_PYTHON` to the `python` version recorded
+in the signed descriptors (`runtime_manifest.build`), and check that `git ls-files --eol`
+shows no `w/crlf` under `engine/catalog/runtimes` or `workers`.
+
 On Windows the runtime builder uses extended paths to collect and archive deep
 license trees, including those in Torch distributions. ZIP entries stay relative.
 Rerunning the same release after review reuses matching archives from
@@ -60,8 +65,8 @@ archives rather than DMG installer bytes; Linux uses AppImage. Signature fields
 contain complete Tauri signature file contents. URLs are version-tagged assets
 under the configured real repository. Windows uses `Meeting-Assistant-Setup.exe`
 under the specific tag. The website uses `releases/latest/download/Meeting-Assistant-Setup.exe`
-instead. Automatic update checks are opt-in and disabled by default. When enabled
-in Settings (and privacy mode is off), the
+instead. Automatic update checks are on by default. Unless they are turned off
+in Settings or privacy mode is on, the
 app checks `releases/latest/download/latest.json` shortly after start, daily and
 at most hourly on focus, then asks the user before installing. GitHub's "latest"
 excludes pre-releases, so release candidates require a manual download. Turning
@@ -159,8 +164,7 @@ release rather than replacing assets, uploads with bounded memory, downloads
 every stored asset and verifies its bytes against the locally signature-checked
 artifact. All assets, including the updater manifest, are present before draft
 publication. `--publish` (or the workflow's separately selected publish input)
-is additionally required to make the fully staged release public. No release
-assembly or publication has been performed during development.
+is additionally required to make the fully staged release public.
 
 The release assembly authorization guard was exercised locally: invoking the
 script without `--allow-network` exits 2 before any remote operation. This is

@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.2]
+
+### Changed
+- **Automatic update checks are on by default.** The app checks GitHub when it starts and once a day, and asks before installing; the prompt now shows your current version and the new one. Turn checks off, or use privacy mode, in Settings.
+- Versions 1.0.0 and 1.0.1 left update checks off without asking. If yours are off, the app asks once whether to turn them on. Unless you turned them on yourself, those versions do not find this update: download it from the website.
+
 ### Security
 - Updated the desktop build tool Vite to 8.3.8 for GHSA-p4f5-76q4-ffq7 (remote code execution through a network-exposed development server). Only development builds use the Vite server; installed apps are unaffected.
+- Updated `zbus` to 5.19.1 for RUSTSEC-2026-0724 (Linux builds only) and the test dependency `parse5` for GHSA-wp8c-jm64-5g84.
 
 ## [1.0.1]
 

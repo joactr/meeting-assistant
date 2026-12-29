@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Link, Outlet, createRootRoute, createRoute, createRouter, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Keyboard, Plus } from 'lucide-react';
 import { nativeAvailable, nativeRequest, subscribeEngine } from '../lib/bridge';
 import { flushDrafts } from '../lib/drafts';
+import { UPDATE_CHECKS_ANSWERED, updatePreferences } from '../lib/preferences';
 import { useNativeResource, useResource } from '../lib/queries';
 import { useInterface } from '../lib/ui-store';
 import { item, number, object, text, type RecordData } from '../lib/data';
@@ -53,6 +54,31 @@ function QuitGuard() {
   </Modal>;
 }
 
+/** 1.0.0 and 1.0.1 stored update checks as off without asking. Ask once rather than override a possible choice. */
+export function UpdateChecksPrompt() {
+  const client = useQueryClient();
+  const preferences = useNativeResource('native_preferences_get');
+  const getStartedOpen = useInterface((state) => state.getStartedOpen);
+  const saved = object(preferences.data?.preferences ?? preferences.data);
+  const updates = object(saved.updates);
+  const answer = useMutation({
+    mutationFn: async (consent: boolean) => {
+      await updatePreferences({ updates: { consent }, selected_tabs: { [UPDATE_CHECKS_ANSWERED]: 'yes' } });
+      // UpdatePrompt shows any result; a failed check is retried by the native schedule.
+      if (consent) void nativeRequest('update_check').catch(() => undefined);
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ['native'] }),
+  });
+  const open = updates.consent === false && updates.privacy_mode !== true && !text(object(saved.selected_tabs)[UPDATE_CHECKS_ANSWERED]) && !getStartedOpen;
+  return <Modal open={open} onOpenChange={(next) => { if (!next && !answer.isPending) answer.mutate(false); }} title="Check for updates automatically?" description="The app contacts GitHub when it starts and once a day, and asks before installing. You can change this in Settings.">
+    {answer.error && <ErrorNotice error={answer.error} />}
+    <Toolbar>
+      <button disabled={answer.isPending} onClick={() => answer.mutate(false)}>Keep off</button>
+      <button className={buttonClass.primary} disabled={answer.isPending} onClick={() => answer.mutate(true)}>Turn on</button>
+    </Toolbar>
+  </Modal>;
+}
+
 /** Asks once per version when the native host's automatic check finds a signed GitHub release. */
 function UpdatePrompt() {
   const [offer, setOffer] = useState<RecordData | null>(null);
@@ -90,6 +116,7 @@ function UpdatePrompt() {
   }, [busy, progress.received]);
   const percent = progress.total ? Math.round(progress.received / progress.total * 100) : 0;
   return <Modal open={!!offer && version !== dismissed} onOpenChange={(open) => { if (!open && !busy) later(); }} title={`Update available: ${version}`}>
+    {!state && <p>You have {text(offer?.current_version)}. Install {version} now? The app will restart.</p>}
     {busy && <Notice>{percent > 0 && percent < 100 ? `Downloading… ${percent}%` : 'Installing…'}</Notice>}
     {state?.phase === 'blocked' && <><Notice danger>Stop the active meeting first.</Notice><Details value={state.result} title="Blockers" /></>}
     {state?.phase === 'error' && <ErrorNotice error={state.error} />}
@@ -186,7 +213,7 @@ function Shell() {
     <GetStarted open={started} onOpenChange={setStarted} />
     {(workspace.isError || Boolean(error)) && <div className={styles.errors}>{workspace.isError && <ErrorNotice error={workspace.error} retry={() => { void workspace.refetch(); }} />}{Boolean(error) && <ErrorNotice error={error}><button type="button" onClick={() => setError(undefined)}>Dismiss</button></ErrorNotice>}</div>}
     <main id="workspace-content" className={styles.content} tabIndex={-1}><Outlet /></main>
-  </div><QuitGuard /><UpdatePrompt /><QuickFind open={quickFindOpen} onOpenChange={setQuickFindOpen} /><Modal open={shortcutsOpen} onOpenChange={setShortcutsOpen} title="Keyboard shortcuts"><div className={styles.shortcuts}><h3>Anywhere</h3><dl><dt>Quick find (or focus Search)</dt><dd><kbd>{mod}K</kbd></dd><dt>Start meeting, or ask to stop recording</dt><dd><kbd>{mod}Shift+M</kbd></dd><dt>Settings</dt><dd><kbd>{mod},</kbd></dd><dt>This list</dt><dd><kbd>?</kbd></dd></dl><h3>On a meeting page</h3><dl><dt>Mark the last line important</dt><dd><kbd>{mod}Shift+B</kbd></dd><dt>Find in transcript</dt><dd><kbd>{mod}F</kbd>, then Enter / Shift+Enter</dd><dt>Export this meeting</dt><dd><kbd>{mod}Shift+S</kbd></dd></dl><h3>In the transcript</h3><dl><dt>Edit a line</dt><dd>Double-click or Enter, Shift+Enter for a new line</dd><dt>Rename a speaker</dt><dd>Click their name</dd></dl></div></Modal></>;
+  </div><QuitGuard /><UpdateChecksPrompt /><UpdatePrompt /><QuickFind open={quickFindOpen} onOpenChange={setQuickFindOpen} /><Modal open={shortcutsOpen} onOpenChange={setShortcutsOpen} title="Keyboard shortcuts"><div className={styles.shortcuts}><h3>Anywhere</h3><dl><dt>Quick find (or focus Search)</dt><dd><kbd>{mod}K</kbd></dd><dt>Start meeting, or ask to stop recording</dt><dd><kbd>{mod}Shift+M</kbd></dd><dt>Settings</dt><dd><kbd>{mod},</kbd></dd><dt>This list</dt><dd><kbd>?</kbd></dd></dl><h3>On a meeting page</h3><dl><dt>Mark the last line important</dt><dd><kbd>{mod}Shift+B</kbd></dd><dt>Find in transcript</dt><dd><kbd>{mod}F</kbd>, then Enter / Shift+Enter</dd><dt>Export this meeting</dt><dd><kbd>{mod}Shift+S</kbd></dd></dl><h3>In the transcript</h3><dl><dt>Edit a line</dt><dd>Double-click or Enter, Shift+Enter for a new line</dd><dt>Rename a speaker</dt><dd>Click their name</dd></dl></div></Modal></>;
 }
 
 const rootRoute = createRootRoute({ component: Shell });
