@@ -83,6 +83,11 @@ DESCRIPTORS: list[_Descriptor] = [
         "documentation_url": "https://huggingface.co/FermionResearch/Phonon-2.5",
     },
     {
+        "id": "tinyasr",
+        "roles": ["asr"],
+        "documentation_url": "https://github.com/dkaraush/tinyasr",
+    },
+    {
         "id": "cohere-transcribe",
         "roles": ["asr"],
         "documentation_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
@@ -127,6 +132,7 @@ def descriptors() -> list[dict[str, Any]]:
                 "faster-whisper",
                 "sherpa-parakeet",
                 "fermion-phonon",
+                "tinyasr",
                 "cohere-transcribe",
                 "community-1",
                 "e5-onnx",
@@ -151,6 +157,7 @@ def resolve_capabilities(connection: Connection, profile: ModelProfile) -> Capab
         "faster-whisper",
         "sherpa-parakeet",
         "fermion-phonon",
+        "tinyasr",
         "cohere-transcribe",
         "community-1",
         "e5-onnx",
@@ -218,6 +225,11 @@ def resolve_capabilities(connection: Connection, profile: ModelProfile) -> Capab
     elif adapter == "fermion-phonon":
         values.update(
             languages={"detect": True, "code_switch": True},
+            timestamps={"word": True, "segment": True},
+        )
+    elif adapter == "tinyasr":
+        values.update(
+            languages={"select": True, "detect": True, "code_switch": False},
             timestamps={"word": True, "segment": True},
         )
     elif adapter == "cohere-transcribe":

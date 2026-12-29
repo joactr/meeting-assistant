@@ -20,7 +20,9 @@ options are not interchangeable across these protocols.
 
 ASR paths distinguish faster-whisper chunk scheduling, sherpa Parakeet TDT and
 Peel Listen 1 (English only, CPU; both use the sherpa runtime and adapter),
-Fermion Phonon-2.5 (CPU, word timings), Cohere Transcribe 2 and 2 Nano (CPU or
+Fermion Phonon-2.5 (CPU, word timings), TinyASR (CPU, word timings; English,
+Spanish, Italian and Portuguese, one language per audio chunk, detected when the
+language is automatic), Cohere Transcribe 2 and 2 Nano (CPU or
 NVIDIA GPU, word timings, 14 languages), Deepgram live/files, AssemblyAI Streaming v3/files
 and Azure Speech SDK/files.
 Community-1 diarization is separate unless ASR supplies speaker labels.

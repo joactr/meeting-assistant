@@ -293,6 +293,7 @@ const MODEL_NAMES: Record<string, string> = {
   'cohere-transcribe-2.0-nano': 'Cohere Transcribe 2.0 Nano',
   'phonon-2.5': 'Phonon 2.5',
   'peel-listen-1': 'Peel Listen 1',
+  'tinyasr-en-es-it-pt': 'TinyASR',
   'community-1': 'Speaker Labels (Community 1)',
   'multilingual-e5-small-onnx': 'Multilingual E5 Small',
 };
@@ -310,6 +311,7 @@ const MODEL_NOTES: Record<string, string> = {
   'parakeet-tdt-v3-int8': '25 European languages · fast',
   'phonon-2.5': '25 languages · Parakeet retrained by Fermion Research',
   'peel-listen-1': 'English only · very small and fast',
+  'tinyasr-en-es-it-pt': 'English, Spanish, Italian, Portuguese · smallest and fastest, less accurate',
   'cohere-transcribe-2.0-nano': '14 languages · small',
   'cohere-transcribe-2.0': '14 languages · large, high accuracy',
   'community-1': 'Tells speakers apart in the transcript',

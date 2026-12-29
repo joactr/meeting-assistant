@@ -16,6 +16,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -43,7 +44,13 @@ FAMILIES = {
     ],
     "embeddings": ["onnxruntime", "tokenizers"],
     "azure-speech": ["azure.cognitiveservices.speech"],
+    "tinyasr": [],
 }
+# Native library with no published binaries: built here from an exact upstream commit.
+TINYASR = (
+    "https://github.com/dkaraush/tinyasr",
+    "c2e03f26442ab2e4b9e14c3919a85eede2f86d84",
+)
 # Distributions present in a worker lock but never used by the worker, which only
 # receives decoded PCM. Keeping them out drops GPL x264/x265 (PyAV's FFmpeg) and
 # LGPL LAME/mpg123 (soundfile's libsndfile) from the redistributed archives.
@@ -57,6 +64,83 @@ UNSHIPPED: dict[str, dict[str, list[str]]] = {
 def digest(path):
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def build_tinyasr(root: Path, source: Path) -> tuple[Path, list[dict]]:
+    """Compile the pinned commit (it has no dependencies); return the library and its notices."""
+    url, commit = TINYASR
+    source.mkdir(parents=True)
+
+    def run(*command: str, **kwargs) -> str:
+        return subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            **kwargs,
+        ).stdout.strip()
+
+    run("git", "init", "--quiet", cwd=source)
+    # Sources and top-level files only: the repository also holds over 1 GB of models.
+    run("git", "sparse-checkout", "set", "--no-cone", "/*", "!/*/", "/src/", cwd=source)
+    run(
+        "git",
+        "fetch",
+        "--quiet",
+        "--depth=1",
+        "--filter=blob:none",
+        url,
+        commit,
+        cwd=source,
+    )
+    run("git", "remote", "add", "origin", url, cwd=source)
+    run("git", "config", "remote.origin.promisor", "true", cwd=source)
+    run("git", "checkout", "--quiet", "--detach", commit, cwd=source)
+    # The build folder may sit inside this repository, whose Cargo workspace is unrelated.
+    with (source / "Cargo.toml").open("a", encoding="utf-8") as cargo:
+        cargo.write("\n[workspace]\n")
+    run(
+        *("cargo", "rustc", "--release", "--lib", "--features", "c-api"),
+        *("--crate-type", "cdylib", "--manifest-path", str(source / "Cargo.toml")),
+        cwd=root,
+        env={
+            **os.environ,
+            "CARGO_TARGET_DIR": str(source / "target"),
+            # Keep the builder's home directory out of the binary; no separate VC runtime.
+            "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(
+                [f"--remap-path-prefix={source}=tinyasr"]
+                + (["-Ctarget-feature=+crt-static"] if sys.platform == "win32" else [])
+            ),
+        },
+    )
+    name = {"win32": "tinyasr.dll", "darwin": "libtinyasr.dylib"}.get(sys.platform, "libtinyasr.so")
+    rust = Path(run("rustc", "--print", "sysroot", cwd=root)) / "share/doc/rust"
+    notices = [
+        {
+            "name": package,
+            "version": version,
+            "license_expression": expression,
+            "license_metadata": None,
+            "license_files": [
+                {
+                    "path": path.name,
+                    "sha256": digest(path),
+                    "text": path.read_text(encoding="utf-8"),
+                }
+            ],
+        }
+        for package, version, expression, path in (
+            ("tinyasr", commit, "Apache-2.0", source / "LICENSE"),
+            (
+                "Rust standard library",
+                run("rustc", "--version", cwd=root),
+                "MIT OR Apache-2.0",
+                rust / "COPYRIGHT-library.html",
+            ),
+        )
+    ]
+    return source / "target/release" / name, notices
 
 
 def split_archive(
@@ -222,6 +306,10 @@ def main():
     for modules in unshipped.values():
         for module in modules:
             command.extend(["--exclude-module", module])
+    native_notices: list[dict] = []
+    if args.family == "tinyasr":
+        library, native_notices = build_tinyasr(root, output / "native")
+        command.extend(["--add-binary", f"{library}{os.pathsep}."])
     command.extend(["--collect-all", "numpy", str(worker_source)])
     subprocess.run(command, check=True, cwd=root, env=environment)
     package = dist / f"meeting-{runtime_family}"
@@ -265,14 +353,19 @@ def main():
         text=True,
         encoding="utf-8",
     )
-    (package / "third-party-notices.json").write_text(notices.stdout, encoding="utf-8")
+    inventory = json.loads(notices.stdout)
+    notices_text = notices.stdout
+    if native_notices:
+        inventory["packages"].extend(native_notices)
+        notices_text = json.dumps(inventory, ensure_ascii=False) + "\n"
+    (package / "third-party-notices.json").write_text(notices_text, encoding="utf-8")
     # Plain-text copy so redistributed terms (e.g. NVIDIA's EULA) are readable without tooling.
     (package / "THIRD_PARTY_NOTICES.txt").write_text(
         "\n\n".join(
             f"=== {entry['name']} {entry['version']}: {entry['path']} ===\n\n{entry['text']}"
             for entry in (
                 {**package_notice, **file}
-                for package_notice in json.loads(notices.stdout)["packages"]
+                for package_notice in inventory["packages"]
                 for file in package_notice["license_files"]
             )
         ),

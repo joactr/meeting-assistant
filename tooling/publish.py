@@ -214,12 +214,13 @@ def verify_runtime_catalogs(config: dict) -> None:
         "whisper",
         "sherpa",
         "phonon",
+        "tinyasr",
         "cohere",
         "pyannote",
         "embeddings",
         "azure-speech",
     }:
-        raise RuntimeError("All seven reviewed, signed Windows CPU runtime packages are required")
+        raise RuntimeError("All eight reviewed, signed Windows CPU runtime packages are required")
 
 
 def collect_runtime_assets() -> dict[str, Path]:

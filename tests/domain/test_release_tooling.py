@@ -533,6 +533,7 @@ def test_verify_runtime_catalogs_validates_against_runtime_repository(
         "whisper",
         "sherpa",
         "phonon",
+        "tinyasr",
         "cohere",
         "pyannote",
         "embeddings",

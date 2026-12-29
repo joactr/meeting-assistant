@@ -15,7 +15,7 @@ import { useInterface } from '../lib/ui-store';
 import { LANGUAGES } from './library';
 import styles from './workspace.module.css';
 
-const LOCAL_ASR_ADAPTERS: Record<string, true> = { 'faster-whisper': true, 'sherpa-parakeet': true, 'fermion-phonon': true, 'cohere-transcribe': true, ollama: true };
+const LOCAL_ASR_ADAPTERS: Record<string, true> = { 'faster-whisper': true, 'sherpa-parakeet': true, 'fermion-phonon': true, tinyasr: true, 'cohere-transcribe': true, ollama: true };
 const REMOTE_ASR_LABELS: Record<string, string> = { deepgram: 'Deepgram', assemblyai: 'AssemblyAI', 'azure-speech': 'Azure Speech', openai: 'OpenAI' };
 
 function isLocalDestination(endpoint: string): boolean {

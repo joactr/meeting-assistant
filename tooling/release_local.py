@@ -88,6 +88,17 @@ def _worker_python_version(family: str) -> str:
     return output
 
 
+# (signed, current) digests of workers/build.py whose difference cannot reach the packs of
+# existing families, reviewed by hand. Any later edit of the builder voids the entry.
+EQUIVALENT_BUILDERS = {
+    # Adds the tinyasr family only.
+    (
+        "cad2b97fa37325c77479c1d1dcce1df14fcc9743853b4f2b776428b076e172aa",
+        "f04c099beb0beaff19508aa3f85ddf53339d3581d599ca768d89a218e0d62809",
+    ),
+}
+
+
 def build_inputs(family: str, *, worker_python: str | None = None) -> dict[str, str]:
     """Digest every packaging input that determines a runtime pack's bytes."""
     inputs = {
@@ -124,6 +135,8 @@ def changed_families() -> list[str]:
         descriptor = RUNTIMES / f"{family}-{PLATFORM}.json"
         built = json.loads(descriptor.read_text(encoding="utf-8"))["runtime_manifest"]["build"]
         current = build_inputs(family, worker_python=_worker_python_version(family))
+        if (built.get("builder_sha256"), current["builder_sha256"]) in EQUIVALENT_BUILDERS:
+            current["builder_sha256"] = built["builder_sha256"]
         if any(built.get(key) != value for key, value in current.items()):
             changed.append(family)
     return changed
@@ -242,7 +255,12 @@ def _remove_staged_tree(folder: Path) -> None:
     if os.name == "nt" and not str(folder).startswith("\\\\?\\"):
         path = str(folder.absolute())
         folder = Path("\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path)
-    shutil.rmtree(folder)
+
+    def writable(remove, name, _error) -> None:  # git marks its objects read-only
+        os.chmod(name, 0o700)
+        remove(name)
+
+    shutil.rmtree(folder, onexc=writable)
 
 
 def _ensure_built_pack(

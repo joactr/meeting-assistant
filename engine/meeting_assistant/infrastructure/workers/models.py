@@ -34,6 +34,7 @@ FAMILIES = {
     "faster-whisper": "whisper",
     "sherpa-parakeet": "sherpa",
     "fermion-phonon": "phonon",
+    "tinyasr": "tinyasr",
     "cohere-transcribe": "cohere",
     "community-1": "pyannote",
     "e5-onnx": "embeddings",

@@ -90,6 +90,7 @@ pinned to an exact revision, after you accept its license.
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | NVIDIA | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Converted to ONNX and int8-quantized by the [sherpa-onnx](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) project |
 | [Phonon-2.5](https://huggingface.co/FermionResearch/Phonon-2.5) | Fermion Research, derived from NVIDIA Parakeet TDT 0.6B v3 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Re-trained for 25 languages and compressed by Fermion Research ([NOTICE](https://huggingface.co/FermionResearch/Phonon-2.5/blob/main/NOTICE)) |
 | [Peel Listen 1](https://huggingface.co/BananaPeelLabs/peel-listen-1) | BananaPeelLabs, fine-tuned from [SpeedASR-v1-65M](https://huggingface.co/SpeedAudio261119/SpeedASR-v1-65M) by SpeedAudio | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | None. 65M parameters, English only, 8-bit version |
+| [TinyASR](https://github.com/dkaraush/tinyasr) (en-es-it-pt) | dkaraush, trained mainly on YODAS v3 (CC BY 3.0); includes [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | None. English, Spanish, Italian and Portuguese, 4-bit version |
 | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Cohere Labs | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | None. 450M parameters, 14 languages |
 | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | Cohere Labs | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | None. 14 languages |
 | [speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) | pyannote | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | None. Downloaded from pyannote's ungated mirror [pyannote-community/speaker-diarization-community-1](https://huggingface.co/pyannote-community/speaker-diarization-community-1) |
@@ -97,6 +98,7 @@ pinned to an exact revision, after you accept its license.
 
 Runtimes: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0),
+[tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0),
 [fermion-research](https://pypi.org/project/fermion-research/) (Apache-2.0) with
 [PyTorch](https://pytorch.org) (BSD-3-Clause),
 [pyannote.audio](https://github.com/pyannote/pyannote-audio) (MIT),

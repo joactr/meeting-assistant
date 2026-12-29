@@ -149,7 +149,7 @@ containing `acceptance-evidence` (the actual `acceptance.json` plus referenced l
 environment protection and unconfigured publisher identities before evidence is
 downloaded.
 
-The workflow first builds the seven isolated CPU runtime packages without model
+The workflow first builds the eight isolated CPU runtime packages without model
 weights on each target, finalizes and signs their catalogs with externally supplied
 artifact-bound reviews, embeds those finalized descriptors into `engine/catalog/runtimes`
 before freezing each target's engine and native installers, verifies target-specific
@@ -210,7 +210,7 @@ with one `<catalog filename>.review.json` for each built artifact. Reviewers
 inspect the native-job artifacts and provision these reviews before approving
 the assembly job. `MEETING_CATALOG_SIGNING_KEY_FILE` stays on the trusted runner.
 The publisher independently verifies signatures, artifact-bound approval,
-actual archive bytes and public URLs before any remote operation; all seven
+actual archive bytes and public URLs before any remote operation; all eight
 Windows CPU worker families are required. Inventory alone is not approval.
 
 The rebuilt Windows Whisper CPU executable transcribed synthetic English speech

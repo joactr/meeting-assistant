@@ -214,6 +214,22 @@ def test_peel_marks_become_case_and_punctuation(monkeypatch):
     assert tidy("<.> <unk>") == tidy("") == ""
 
 
+def test_tinyasr_is_local_and_keeps_the_language_through_unsure_chunks(monkeypatch):
+    connection, profile = values("tinyasr")
+    caps = resolve_capabilities(connection, profile)
+    assert caps.execution == "local"
+    assert caps.languages.select and caps.languages.detect
+    assert caps.timestamps.word and caps.vocabulary.mode == "none"
+
+    monkeypatch.setitem(sys.modules, "numpy", ModuleType("numpy"))  # only in worker packs
+    path = Path(__file__).parents[2] / "workers/tinyasr/worker.py"
+    settle = runpy.run_path(str(path), run_name="tinyasr_worker")["settle"]
+    assert settle("es", 0.99, "en") == "es"  # a sure change of language wins
+    assert settle("pt", 0.5, "es") == "es"  # a short "sí" stays Spanish
+    assert settle("pt", 0.5, None) == "pt"
+    assert settle(None, 0.0, None) is None
+
+
 def test_phonon_is_local_with_word_timings_and_no_bias():
     connection, profile = values("fermion-phonon")
     caps = resolve_capabilities(connection, profile)
